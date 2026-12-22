@@ -1,228 +1,942 @@
-# Konzept: Regions-basierte Pareto-Hyperparametersuche für SDOstreamclust
+# Konzept: Regions-basierte Pareto-Hyperparametersuche
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** Entwurf (erster Schritt, kein Code geschrieben)
+**Status:** Konzept (gehärtet; Implementierung folgt)
+
+---
+
+## 0. Prinzipien
+
+1. **Zwei Ziele (v1):** Genau zwei KPIs, Namen und `min`/`max` kommen von außen (CLI, Szenario, Dashboard). Der Rust-Kern kennt **keine** domänenspezifischen Metriken (weder `target_sampling_rate` noch `h_ami`).
+2. **KPI-Werte aus der Eval-Ausgabe:** Beide Ziele sind Spalten (oder daraus abgeleitete Zahlen) aus `summary.csv` / `search_detail.csv` des Subprozesses — vorerst **nur CSV**, kein `derived: param:…` im Core.
+3. **Suchraum generisch:** Jeder Eval-Parameter ist `fixed` oder `search`. Modi: linear, log-kontinuierlich, **log-diskret (Standard-Basis log₂)**, Listen, Kategorien.
+4. **Regionen, nicht nur Kugeln:** Überlappende **Trust Regions** (axis-aligned Hyperboxes) im normalisierten Suchraum; Anzahl Regionen pro Runde variabel, gedeckelt durch `max_regions`.
+5. **Kumulative Pareto-Front:** Globales Archiv über alle Runden; zusätzlich Round-Delta. Parameter-Hash-Dedup; bei Kollision im Archiv gewinnt der **bessere KPI-Vektor** (ε-Dominanz §7.1; bei Inkomparabilität Tie-Breaking, §7).
+6. **Subprozess-Eval:** `sdostream-clust-eval` als Blackbox; `pareo` orchestriert Regionen, Merge und Stopp. Tests ohne SDOstream über `MockEvalBackend`.
+7. **Eval-Budget:** Jeder Trial ist ein voller Subprozess-Lauf (eine Parametrisierung, Seeds typischerweise **im** Eval via `--n-repeats`). `trials_per_shard`, Timeouts und Shard-Wandzeit werden **vom Anwender** an die erwartete Trial-Dauer angepasst (§5.4: ~1 s vs. 60 s+). Algorithmus-Entscheidungen laufen **pro Runde** (nicht pro einzelnem Trial wie im klassischen TuRBO mit vielen BO-Steps).
+8. **Infrastruktur-First (v1):** Zielplattform ist **ephemeres CI** wie **GitHub Actions** heute: Matrix-Jobs = Shards, **Artifacts** = einziger zustandsführender Bus zwischen Runs, **kein** dauerhafter Study-Storage-/Head-Worker-Cluster, **kein** Python-Driver-Prozess auf den Workern. Algorithmus und Dateiformate sind so gewählt, dass sie unter diesen Grenzen **ohne Secrets** lauffähig bleiben (§10.0, §14.8). Lokales `out/` spiegelt dieselbe Semantik für Entwicklung.
 
 ---
 
 ## 1. Ziel
 
-Ein eigenständiges Tool, das das bestehende Eval-CLI `sdostream-clust-eval` als **Blackbox-Subprozess** aufruft und eine **mehrstufige, regionsbasierte Pareto-Suche** über den Hyperparameter-Suchraum fährt.
+Ein Tool, das ein Eval-CLI als **Blackbox-Subprozess** aufruft und eine **mehrstufige, regionsbasierte Pareto-Suche** fährt — orchestriert über **Runden**, die auf **CI-Infrastruktur** (primär GitHub Actions Modell B) abbildbar sind.
 
-Die Suche optimiert zwei Ziele gleichzeitig:
-- **Qualität maximieren** (z. B. `ami` / `h_ami` — später austauschbar)
-- **`target_sampling_rate` minimieren** (weniger Observer-Ersatz → weniger Graph-Last)
+Ergebnis: eine **Pareto-Front** nicht-dominierter Punkte in zwei KPIs — keine Skalarisierung zu einem Rang (Ausgabe-Front); Archiv-Tie-Breaks nutzen bei Hash-Kollision eine **lexikographische** Präferenz über die Zielreihenfolge im Szenario (§5.1, §7, G22).
 
-Das Ergebnis ist keine einzelne beste Konfiguration, sondern eine **Pareto-Front**: alle nicht-dominierten Punkte (kein anderer Punkt ist gleichzeitig besser in Qualität *und* kleiner in `r`).
+**Beispiel (nur Doku/CI):** `h_ami` maximieren und `elapsed_s` minimieren. Produktiv sind die KPI-Namen beliebig, solange die Eval-CSV sie liefert. `elapsed_s` ist nur Subprozess-Walltime und Timeout-Begrifflichkeit (§5.4) — kein empfohlenes Pareto-Ziel auf CI-Runnern; die Wahl zweier sinnvoller KPIs liegt allein beim Anwender.
 
 ---
 
 ## 2. Ausgangslage
 
-Das Eval-CLI (`sdostream-clust-eval` in `sdo-eval`) hat bereits:
-- `target_sampling_rate` (`r`) als Suchraum-Parameter
-- Grid, Random, TPE, DE als Suchmodi
-- Rangierung nach **einem Skalar** (`--metric`, default `ari`, Ceiling = 1)
-- Wiederholungen (`--n-repeats`) und Repeat-Prune
-- `search_detail.csv` / `summary.csv` mit `target_sampling_rate`, Qualität und `elapsed_s`
+Das Eval-CLI (`sdostream-clust-eval` in `sdo-eval`) hat u. a.:
+
+- Hyperparameter-Suche mit **einem** Skalar (`--metric`, TPE/DE/Grid/Random)
+- `search_detail.csv` / `summary.csv` mit Metriken und `elapsed_s`
+- Wiederholungen (`--n-repeats`) und Aggregatoren (`--repeat-agg`, …)
+- Dashboard: `spec-row` mit `fixed` / `range` / `list`, Remote-Szenarien unter `ci/scenarios/`, copy-paste `gh workflow run …`
 
 Es fehlt:
-- Ein echter Pareto-Ansatz (zwei Ziele, keine Skalarisierung)
-- Parallelisierung über GitHub-Actions-Shards in mehreren Runden
-- Ein Tool, das Regionen des Suchraums verwaltet und adaptiv auswählt
+
+- Pareto über **zwei** KPIs ohne Skalarisierung
+- Verwaltung adaptiver **Regionen** über mehrere Runden
+- Parallelisierung als **GitHub-Actions-Shards** (Modell B)
+- Bewusst **kein** Always-on-Optuna-Storage / Ray-Head: Zustand = **Dateien + CI-Artifacts** (§10.0)
 
 ---
 
 ## 3. Kernidee
 
-Statt einer globalen Skalierwertung wird der Suchraum in **regional begrenzte Bälle** (Zentren + Radius) unterteilt. Jeder Ball wird von einem eigenen GitHub-Action-Shard bearbeitet (Modell B). Innerhalb eines Balls erfolgt eine lokale Pareto-Suche. Nach jeder Runde werden die Regionen bewertet (Exploitation: wo war es schon gut? Exploration: wo wurde wenig probiert?). Die nächste Runde konzentriert sich auf vielversprechende Regionen, behält aber einen Anteil an völlig neuen Bällen für Offenheit bei.
+Der Suchraum wird in **Trust Regions** (Zentrum + axis-aligned Box) zerlegt. Regionen **dürfen überlappen**. Jede Region wird von einem **Shard** (GA-Job oder lokaler Prozess) bearbeitet.
 
-**Ablauf pro Runde:**
+**Eval-Jurisdiction:** Jeder **neue** Blackbox-Aufruf muss im Shard in **seiner Region** enden (Sample oder Projektion in die Box).
 
-1. Initialrunde (Runde 0): `x` Ball-Zentren im Suchraum platzieren (Farthest Point Sampling oder ähnlich).
-2. Jeder Ball = ein Shard in GitHub Actions. Shard läuft `n` Trials lokal im Ball aus.
-3. Merge-Job: alle Shard-Ergebnisse zusammenführen, globale Pareto-Front berechnen, Regionen-Scores bilden.
-4. Nächste Runde: Top-`k` Regionen werden wieder ausgewählt; ein fixer Anteil wird durch neue zufällige Bälle ersetzt (Exploration).
+**Proposal-Inspiration (optional):** Lokale Operatoren dürfen Eltern aus der **globalen** Pareto-Front / dem Archiv nutzen; die Proposal-Pipeline **projiziert** anschließend in die Region (analog TuRBO: Historie kann außerhalb der aktuellen Box liegen, neue Kandidaten starten in der Trust Region).
+
+**Ablauf pro Runde `k`:**
+
+1. **Plan:** Regionenliste (Runde 0: FPS/LHS auf gültigen Punkten; Runde `k>0`: Ausgabe des Merge-Jobs `next_regions.json`, optional manuell überschreibbar).
+2. **Shards:** Je Region `n` Trials (`trials_per_shard`), Subprozess-Eval, Ausgabe `trials.csv`.
+3. **Merge:** Konkatenieren, Hash-Dedup (letzter gewinnt), kumulative Front, Region-Scores, Stammbaum aktualisieren, `next_regions.json` schreiben.
+4. **Nächste Runde:** Manuell `gh workflow run …` (ohne Secrets); automatisches `repository_dispatch` später opt-in.
 
 ---
 
-## 4. Suchraum
+## 4. Suchraum & Parameter
 
-- **8–15 kontinuierliche Parameter** (z. B. `target_sampling_rate`, `k`, `x`, `t`, `chi`, `zeta`, `rho`, `neutral_ratio`, `max_weight`, `e`, …).
-- Jeder Parameter hat einen definierten Range (min/max), optional log-skaliert.
-- Diskrete Parameter (z. B. `batch_mode` ein/aus) sind möglich, aber nicht primär für die Ball-Geometrie relevant.
-- Ein Trial = ein vollständiger Aufruf von `sdostream-clust-eval` mit einem festen Parameter-Vektor über ein Datensatz (oder einen Cut davon).
+### 4.1 Rollen
+
+| Rolle | Bedeutung |
+|--------|-----------|
+| `fixed` | Konstant für alle Trials (nicht in der Region-Geometrie-Dimension) |
+| `search` | Teil des normalisierten Suchvektors für Regionen, Sampling, Hash |
+
+Abhängigkeiten zwischen Parametern (wie `fieldActive` in `sdo-eval/viz/js/params.js`) werden in einem **Validator** abgebildet: `invalid_params` → kein Eval.
+
+### 4.2 Such-Spezifikation (`SearchSpec`)
+
+Anlehnung an Dashboard `spec-row` (`fixed` / `range` / `list`):
+
+| Modus | Beschreibung |
+|--------|----------------|
+| `fixed` | Ein Wert |
+| `range` | `lo:hi`, linear, optional `step` |
+| `log_range` | Kontinuierlich uniform im **Log-Domain** (siehe Log-Basis unten) |
+| `log_int` | Ganzzahlen, uniform auf logarithmisch gesperrtem Raster |
+| `list` | Explizite Werte oder Kategorien (kommagetrennt) |
+| `log_list` | Aus `lo`, `hi`, `count` eine geometrische Folge erzeugen (diskret, log-spaced) |
+
+Ein Trial = ein vollständiger Eval-Aufruf mit aufgelöstem Parameter-Vektor (Dataset/Cut wie im Szenario).
+
+### 4.3 Log-Basis: log₂ vs. log₁₀
+
+Für **log-kontinuierlich** und **log-diskret** (`log_int`, `log_list`, `log_range`) gilt:
+
+| Aspekt | Entscheidung |
+|--------|----------------|
+| **Standard** | **log₂** — Exponenten sind „Verdopplungen/Halbierungen“, gut für Grenzen wie Potenzen von 2 (Fenster, Batch, Nachbarschaft). |
+| **Optional** | Pro Parameter `log_base: 2 \| 10` im Szenario; Default **2**. |
+| **Unterschied** | Nur die Abbildung zwischen gespeichertem Wert und uniformem \([0,1]\)-Anteil: `log2` zählt in Oktaven, `log10` in Dekaden. Für gleiches `lo`/`hi` liegt bei `log10` die Dichte auf kleinen Werten **stärker** als bei `log2`. |
+| **Continuous vs. discrete** | `log_range`: kontinuierlich im Log-Raum. `log_int` / `log_list`: nach Mapping runden/snap auf erlaubte Gitterpunkte; ungültige Snaps → `invalid_params` oder nächster gültiger Nachbar (Policy: **reject** bevorzugt). |
+
+**Beispiel `log_int` mit Basis 2:** `lo=32`, `hi=512` → Kandidaten \(2^5 … 2^9\) (nach Snap-Regel), uniform über Exponenten.
+
+Intern: nur **`search`**-Parameter fließen in Region-Geometrie ein (siehe G4 unten). Kontinuierliche Anteile auf \([0,1]\); Listen/Kategorien als Index-Anteil \([0,1]\).
+
+### 4.5 Region-Geometrie vs. Kategorien (G4, v1)
+
+| Entscheidung | v1 |
+|--------------|-----|
+| **Trust-Box** | Gilt nur für **kontinuierliche** `search`-Parameter (`range`, `log_range`, `log_int`, `log_list`). |
+| **Listen / Kategorien** | Kein Box-Clip: jede Region durchsucht die **volle** erlaubte Menge (Validator weiterhin aktiv). Shard-Sampling wählt Kategorien unabhängig vom Box-Zentrum. |
+| **FPS / Abstände** | Nur auf dem Teilvektor der kontinuierlichen `search`-Dims; Default-Metrik: gewichtete L2 (Gewichte Default 1). |
+| **`uncovered_volume_proxy`** | Volumen der Box in kontinuierlichen Dims (Produkt der Halbachsen); Kategorien tragen **nicht** ins Volumen ein. |
+
+Feinere Kopplung (z. B. Region fixiert eine Kategorie) bewusst **v2**.
+
+### 4.4 Suchraum-Version
+
+`space_version` fließt in Parameter-Hash und Szenario ein, damit Range-Änderungen alte Hashes nicht still brechen.
 
 ---
 
 ## 5. Ziele & Aggregator
 
-Die zwei Zielgrößen kommen **von außen** (CLI oder Dashboard-Maske). Die Methode muss nur wissen, ob jedes Ziel **minimiert oder maximiert** wird; der Name der Metrik ist egal, es ist eine Zahl.
+### 5.1 Ziele (Manifest)
 
-| Ziel | Richtung | Quelle |
-|------|----------|--------|
-| Qualität (z. B. `ami`, `h_ami`) | maximieren | Aus `search_detail.csv` / `summary.csv` des Eval-CLI |
-| `target_sampling_rate` | minimieren | CLI-Parameter, aus Trial-Konfiguration bekannt |
+```yaml
+objectives:
+  - name: h_ami      # Spaltenname in Eval-CSV
+    sense: max
+  - name: elapsed_s
+    sense: min
 
-Ein **Aggregator** (bereits über Maske vorgegeben, z. B. Median über Wiederholungen) fasst mehrere Seeds eines Trials zu einem Wert zusammen, bevor die Pareto-Dominanz geprüft wird.
+# Identität für GA-Artefakte (G12); Default: Dateiname ohne .json
+scenario_slug: my_cluster
 
----
-
-## 6. Algorithmen (Möglichkeiten mit Vor- und Nachteilen)
-
-### 6.1 Initialrunde: Bälle im Suchraum platzieren
-
-Es sollen `x` Bälle (Zentren + Radius) den Suchraum gut abdecken, sich wenig überlappen.
-
-| Methode | Funktionsweise | Vorteile | Nachteile |
-|---------|----------------|----------|-----------|
-| **Farthest Point Sampling (greedy k-Center)** | Startpunkt zufällig, dann iterativ den Punkt wählen, der am weitesten von allen bisherigen Zentren entfernt ist. | Einfach, deterministisch, gute Raumabdeckung, keine Clusterung nötig, funktioniert in hohen Dimensionen (8–15 Dim). | Kann in ungeeigneten Regionen starten (wenn der erste Punkt schlecht ist); keine Gewichtung nach Vorkenntnissen. |
-| **k-Means++ auf Zufallsstichprobe** | Erzeuge N zufällige Punkte, clustere mit k-Means++, nimm Clusterzentren als Ball-Zentren. | Passt sich an Dichte des Suchraums an, wenn manche Regionen „wichtiger“ sind. | Benötigt Stichprobe, k-Means in 8–15 Dim. teuer, Zentren können in ungültigen Parameterkombinationen landen. |
-| **Latin Hypercube + Clustering** | Gleichmäßige DoE-Stichprobe, dann Clusterzentren. | Sehr gute gleichmäßige Abdeckung, reproduzierbar. | Mehraufwand für DoE, Clusterzentren nicht unbedingt „beste“ Bereiche. |
-| **Poisson-Disk-Sampling** | Punkte mit Mindestabstand zueinander, jeder bekommt festen Radius. | Natürliche, wenig überlappende Bälle, einfache Geometrie. | Radius ist global gleich, passt sich nicht an lokale Struktur an; schwierig in hohen Dimensionen. |
-| **Voronoi-Tessellation** | Jeder Punkt im Raum gehört zum nächsten Zentrum; Zellen sind automatisch die Subräume. | Jeder Shard bekommt einen disjunkten Subraum, keine Überlappungsprobleme. | Zellen können sehr unregelmäßig sein; schwierig, wenn Suchraum nicht konvex ist. |
-
-**Empfehlung für den Start:** Farthest Point Sampling + Voronoi-Zuordnung. Einfach zu implementieren, gut kontrollierbar, jede Region ist klar einem Shard zugeordnet.
-
-### 6.2 Innerhalb eines Shards: lokale Pareto-Suche im Ball
-
-Jeder Shard arbeitet nur in seinem Ball (alle Parameter werden auf den Ball geclamped).
-
-| Methode | Funktionsweise | Vorteile | Nachteile |
-|---------|----------------|----------|-----------|
-| **Gieriger Pareto-Filter (Zufall + Filter)** | Erzeuge N zufällige Punkte im Ball, behalte nur nicht-dominierte. | Extrem einfach, kein evolutionärer Overhead, gut für erste Runde, jeder Einzellauf zählt. | Keine gezielte Verbesserung über Generationen, eher Brute Force. |
-| **NSGA-II (lokal)** | Populationsbasierte evolutionäre MOO, Non-dominated Sorting + Crowding Distance, eingeschränkt auf Ball. | Klassisch, robust, gut dokumentiert, funktioniert mit kleinen Populationen (20–50). | Benötigt mehrere Generationen; bei sehr teuren Einzelläufen nur wenige Iterationen möglich. |
-| **SMS-EMOA (lokal)** | Wie NSGA-II, aber Selektion nach Hypervolume-Beitrag. | Bei 2 Zielen oft effizienter als NSGA-II, konzentriert sich auf nützliche Front-Erweiterung. | Hypervolume-Berechnung bei vielen Punkten etwas teurer (aber für 2 Ziele trivial). |
-| **CMA-ES multiobjektiv** | Kovarianz-Matrix-Adaptation, erweitert für MOO. | Sehr gute lokale Konvergenz bei wenigen Evaluierungen. | Komplex zu implementieren, weniger erprobt für reine Pareto-Fronts. |
-
-**Empfehlung für den Start:** Einfacher gieriger Pareto-Filter oder ein minimaler NSGA-II-Kern. Da jeder Einzellauf teuer ist, reichen pro Shard wenige Trials (z. B. 10–30); eine schwere evolutionäre Maschinerie lohnt sich noch nicht.
-
-### 6.3 Regionen-Auswahl für die nächste Runde (Exploitation vs. Exploration)
-
-Nach jeder Runde wird jeder bisherige Ball bewertet. Score = Exploitation + Exploration.
-
-| Komponente | Idee | Vorteil | Nachteil |
-|------------|------|---------|----------|
-| **Pareto-Dichte** | Anteil nicht-dominierter Punkte in der Region. | Direkte Belohnung guter Regionen. | Kann Regionen bevorzugen, die zufällig viele Punkte hatten. |
-| **Hypervolume-Beitrag** | Wie viel trägt die Region zur globalen Pareto-Front bei? | Mathematisch sauberer MOO-Maßstab. | Berechnung aufwendiger, bei 2 Zielen aber machbar. |
-| **Qualität bester Punkt** | Max Qualität in der Region (oder Aggregator). | Einfach, direkt interpretierbar. | Ignoriert Varianz und Unsicherheit. |
-| **Anzahl Trials (UCB-Exploration)** | Regionen mit wenigen Trials bekommen Bonus (`c * sqrt(ln(N_total)/n_region)`). | Verhindert, dass Regionen zu früh aufgegeben werden. | `c` muss abgestimmt werden. |
-| **Radius / Unbedecktheit** | Große, wenig beprobte Bälle bekommen Bonus. | Erzwingt Exploration in weißen Flecken. | Muss mit Ball-Geometrie gekoppelt sein. |
-
-**Empfehlung:** Ein UCB-ähnlicher Score:
-
-```
-region_score = mean_quality_region + alpha * std_quality_region / sqrt(n_trials_region) + beta * radius_region
+pareto:
+  epsilon: [0.0, 0.0]   # Roh-Einheiten pro Ziel, §7.1 (G17)
+  hv_scale: running      # running | fixed_after_round (G21); Produktion oft fixed_after_round: 0
+  hv_scale_fixed_after_round: 0   # nur wenn hv_scale=fixed_after_round
 ```
 
-- `alpha` steuert Vertrauensbonus (Exploration bei wenigen Daten).
-- `beta` steuert Radius-Bonus (große, unerforschte Bälle).
-- Ausgewählt werden die Top-`k` Regionen für die nächste Runde; ein fixer Anteil (z. B. 20–30 %) wird durch völlig neue zufällige Bälle ersetzt.
+Beide Werte stammen aus derselben aggregierten Trial-Zeile (nach Seed-Aggregation). Das Eval-Flag `--metric` (Skalar-Suche) ist **orthogonal** — Pareo liest explizit zwei Spalten.
 
----
+**Reihenfolge `objectives`:** Die Liste ist **semantisch**: `objectives[0]` ist das **primäre** Ziel für Archiv-Tie-Break bei inkomparablen Punkten (G11, G22) und sollte im Dashboard als solches beschriftet werden — das ersetzt **keine** Pareto-Front, sondern deterministisches Dedup/Re-Run-Verhalten.
 
-## 7. Architektur (Rust, Subprozess, eigenständiges Repo)
+### 5.2 Seed-Aggregation (vor Pareto)
 
-```
-pareo/   (eigenständiges Repo wie mtree)
-├── Cargo.toml
-├── KONZEPT.md      # Dieses Konzept
-├── AGENTS.md       # Hinweise für Agenten
-├── src/
-│   ├── main.rs          # CLI: Runde starten, Bälle definieren, Shard-Listen schreiben, Merge
-│   ├── space.rs         # Suchraum: 8–15 Parameter, Ranges, Log-Scale, Clamping an Ball
-│   ├── balls.rs         # Farthest Point Sampling, Ball-Zentren, Voronoi-Zuordnung
-│   ├── region.rs        # Region-Statistik, UCB-Score, Auswahl für nächste Runde
-│   ├── moo.rs           # Lokaler Pareto-Kern (NSGA-II minimal oder gieriger Filter)
-│   ├── trial.rs         # Trial: params, metrics, status
-│   ├── eval_client.rs   # Ruft sdostream-clust-eval als Subprozess auf (Command)
-│   │                      parst search_detail.csv / summary.csv für Ergebnisse
-│   ├── orchestrator.rs  # Runden-Logik: Bälle → Shards → lokale Suche → Merge → Region-Score
-│   └── config.rs        # Konfiguration: n_balls, trials_per_shard, alpha, beta, etc.
-├── trials/              # Pro-Trial-Ausgaben (wie im Eval-CLI)
-└── out/                 # pareto_front_round-<k>.csv, regions_round-<k>.csv, shard-*.csv
-```
+Palette wie `sdo-eval` (`repeat_agg` + `repeat_agg_param`), konfigurierbar im Szenario:
 
-**Warum Subprozess?**
-- Entkoppelt: Das Pareto-Tool muss nicht direkt gegen `../sdo` oder `../mtree` linken.
-- Unabhängig testbar: Funktioniert auch, wenn das Eval-CLI separat weiterentwickelt wird.
-- Einfacher Fehler-Isolation: Ein abgestürzter Trial killt nicht die ganze Suche.
+| Aggregator | Kurz |
+|------------|------|
+| `penalized-median` | Median minus λ·Abstand zum schlechtesten Seed |
+| `mean-std` | Mean minus λ·Std |
+| `cvar` | Mittel der schlechtesten α-Anteil |
+| `lower-bound` | Mean minus t·SEM |
+| `median`, `mean`, `min`, `max`, `best`, `worst` | Einfache Reduktionen |
 
-**Warum eigenständiges Repo?**
-- Kann separat versioniert, getestet und in CI gefahren werden.
-- Keine Abhängigkeit vom Release-Zyklus des Eval-CLI.
+Pro **Ziel-Spalte** werden alle Seeds eines Trials auf einen Wert reduziert.
 
----
+**Wer aggregiert Seeds (G6):** Genau **eine** Stelle ist verantwortlich — entweder Eval oder Pareo, nicht beides mit Wirkung:
 
-## 8. GitHub-Actions-Modell B (mehrere Runden, Shards = Regionen)
+| `repeat_aggregation.source` | Bedeutung |
+|-----------------------------|-----------|
+| `eval` (Default wenn Eval `--repeat-agg` setzt) | Eval liefert eine Zeile pro Trial; Pareo-Aggregator = `identity` (nur prüfen, dass eine Zeile da ist). |
+| `pareo` | Eval liefert pro Seed eine Zeile (oder Roh-Spalten); Pareo wendet `repeat_agg` / `repeat_agg_param` an. |
 
-Da jeder Einzellauf teuer ist, parallelisiert man über **Jobs/Shards**, nicht über Kerne.
+**Szenario-Feld `eval.repeat_rows` (empfohlen):** `per_seed` | `aggregated` — deklariert, ob das Eval-CSV pro Seed eine Zeile liefert oder bereits eine aggregierte Zeile pro Trial. `validate-space` prüft dies statt allein auf CSV-Shape zu schließen. Fehlende Angabe → `validate-space`-Warnung, Fallback auf Heuristik (Zeilen pro Trial zählen).
 
-### Runde `k`
+`validate-space` / Szenario-Laden: **Fehler**, wenn Eval bereits aggregiert und Pareo einen anderen Aggregator als `identity` hat. Kein stilles Doppeln.
 
-```
-Job: shard-0 (Ball 0)   → n Trials im Ball 0   → out/round-k/shard-0/search_detail.csv
-Job: shard-1 (Ball 1)   → n Trials im Ball 1   → out/round-k/shard-1/search_detail.csv
-...
-Job: merge               → lädt alle shard-*.csv als Artefakte herunter
-                         → berechnet globale Pareto-Front
-                         → berechnet Region-Scores (UCB)
-                         → schreibt pareto_front_round-k.csv + regions_round-k.csv
-                         → löst Runde k+1 aus (workflow_dispatch / repository_dispatch)
-```
+**Rauschen & ε (G17):** Aggregation (`penalized-median`, `mean-std`, …) adressiert **Seed-Streuung**; `pareto.epsilon` (§7.1) verdichtet die Front gegen **Residual-Rauschen** nach Aggregation (Float, ähnliche KPIs). ε ersetzt keine schlechte Aggregator-Wahl. Wenn `repeat_aggregation.source ≠ identity` und `pareto.epsilon` noch `[0, 0]` → **Warnung** in `validate-space` (Produktion: ε kalibrieren oder strict bewusst).
 
-### Wichtige Details
+### 5.3 Trial-Status
 
-| Aspekt | Lösung |
+| Status | Pareto |
 |--------|--------|
-| **Artefakte** | `actions/upload-artifact` pro Shard; `download-artifact` im Merge-Job. |
-| **Runden-Trigger** | Manuell (`workflow_dispatch`) oder automatisch via `repository_dispatch` aus dem Merge-Job. |
-| **Zeitlimit** | GitHub-Hosted Runner haben Stunden-Limit. Wenige Trials pro Shard (z. B. 10–30), dafür mehr Runden. |
-| **Self-hosted Runner** | Optional, falls längere Laufzeiten nötig. |
-| **Deduplikation** | Hash über Parameter-Vektor verhindert gleiche Kombination doppelt (über Runden hinweg). |
-| **Clipping** | Jeder Shard clipt seine Trial-Parameter an den eigenen Ball, damit keine Region verlassen wird. |
-| **Anzahl Jobs pro Runde** | Parameter (gleich der Anzahl Bälle `x`). Lokal ebenso ein Parameter. |
+| `ok` | zählt |
+| `timeout` | zählt nicht; **zählt nicht als `n_trials` für UCB** (sonst werden Regionen mit vielen Timeouts systematisch als „erforscht“ abgestraft, obwohl keine Information gewonnen wurde) |
+| `eval_error`, `invalid_params` | zählt nicht; **zählt nicht als `n_trials` für UCB** |
+| `invalid_metric` | zählt nicht; Eval lief (Exit 0), aber Zielspalte fehlt oder Wert nicht auswertbar (NaN/Inf/fehlend); **zählt nicht als `n_trials` für UCB**; Grund in `error_reason` |
+| `dedup_skipped` | zählt nicht; kein Eval (§6.2, G9) |
+
+### 5.4 Eval-Latenz, Trials & Timeouts (G16)
+
+Der Anwender muss **vor dem Szenario** abschätzen, wie lange **ein Pareo-Trial** (ein Subprozess mit fester Parametrisierung, inkl. Seed-Wiederholungen im Eval) dauert — typisch **~1 s** bis **60 s+**, je nach Parametern und Datenschnitt. Pareo soll für **beide Regime** nutzbar sein; die Defaults (15 Trials, kurze CI-Läufe) sind **nur** Rauchtest, nicht Produktion.
+
+#### Begriffe
+
+| Begriff | Bedeutung |
+|---------|-----------|
+| **Pareo-Trial** | Eine **Parametrisierung** → ein Eval-Aufruf; KPI nach Seed-Aggregation (§5.2, §14.6). |
+| **`elapsed_s` (Trial)** | Von Pareo gemessene Subprozess-Walltime für diesen Trial (inkl. Prozessstart, aber vor Shard-Overhead); dient als Budget- und Timeout-Basis. Steht oft auch als KPI-Spalte `elapsed_s` im Eval-CSV — dann ist die KPI-Nutzung Sache des Anwenders (§0 Beispiel). |
+| **`setup_elapsed_s` / `eval_elapsed_s`** | Optional, von Pareo gemessen: Zeit für Setup/Download/Entpacken vs. reiner Eval-Aufruf; empfohlen für G16/G25-Kalibrierung. |
+| **Shard-Wandzeit** | Dauer des Jobs `run-shard` (lokal oder GA); muss **alle** geplanten Trials + Dedup-Resamples abdecken. |
+| **Shard-Wandzeit** | Dauer des Jobs `run-shard` (lokal oder GA); muss **alle** geplanten Trials + Dedup-Resamples abdecken. |
+
+Suchraum-Parameter können die Laufzeit stark streuen (z. B. Fenstergröße). Timeouts und Trial-Anzahl immer mit **oberer Erwartung** (`trial_elapsed_upper_s`) oder nach einer **Kalibrierrunde** mit `p95(elapsed_s)` aus dem Archiv planen — nicht mit dem schnellsten Punkt.
+
+#### Drei Timeout-Ebenen (v1)
+
+| Ebene | Konfiguration (Szenario / CLI) | Wirkung |
+|-------|-------------------------------|---------|
+| **Pro Trial** | `eval_timing.trial_timeout_s` | Subprozess wird beendet → `status=timeout` (§5.3); kein Pareto. Sollte **> typisches Maximum** einer Parametrisierung sein (inkl. `--n-repeats`). |
+| **Pro Shard** | `eval_timing.shard_wall_budget_s` + `trials_per_shard` | `run-shard` plant höchstens so viele Trials, dass die **Summe** unter dem Budget bleibt (bei `trials_per_shard_mode=auto`, s.u.). Rest → Job endet regulär mit partiellem `trials.csv` (kein GA-Job-Kill mitten im letzten Eval, wenn Budget eingehalten). |
+| **GA-Job** | `timeout-minutes` im Workflow **>** `shard_wall_budget_s` + Puffer | Verhindert harten Abbruch durch GitHub Actions, wenn Eval sporadisch über `trial_timeout_s` hinausläuft oder Artifact-Downloads Zeit kosten. **Regel:** `job_timeout_s ≥ shard_wall_budget_s + trial_timeout_s + job_overhead_s` (Default `job_overhead_s` im Szenario, z. B. 600). |
+
+`validate-space` (v1): **Warnung**, wenn `trials_per_shard × trial_elapsed_upper_s` (oder `× expected_trial_elapsed_s` bei fehlendem Upper) **>** `shard_wall_budget_s`; **Fehler**, wenn `trial_timeout_s` **>** `shard_wall_budget_s` oder `trial_timeout_s` fehlt und weder `trial_elapsed_upper_s` noch Profil gesetzt ist.
+
+#### Szenario-Block `eval_timing` (Skizze)
+
+```yaml
+eval_timing:
+  # Pflicht: grobe Latenzklasse für Presets und Validierung
+  profile: fast | slow | custom   # fast ≈ 1s-Trials, slow ≈ 60s+-Trials
+
+  # Schätzwerte pro Trial (nach --n-repeats, ein Subprozess)
+  expected_trial_elapsed_s: 1.0    # Planung / auto trials (Median-Erwartung)
+  trial_elapsed_upper_s: 3.0       # Worst-Case für Timeouts (P99 oder bewusst hohes Cap)
+
+  trial_timeout_s: 120             # optional; Default: trial_elapsed_upper_s * per_trial_timeout_margin
+  per_trial_timeout_margin: 1.25
+
+  shard_wall_budget_s: 14400       # 4h Shard-Job (lokal oder GA)
+  job_overhead_s: 600              # Download/Upload, nicht Eval
+
+  trials_per_shard: 500            # bei mode=fixed
+  trials_per_shard_mode: fixed | auto
+  auto_trials_safety: 0.85         # Anteil von shard_wall_budget_s für Evals (Rest Dedup/Puffer)
+
+  # Nach mind. 1 Runde mit ok-Trials: optional trials aus Archiv schätzen
+  use_archive_p95_after_round: 1   # 0 = nur expected_trial_elapsed_s
+```
+
+**`trials_per_shard_mode=auto`:**
+
+```text
+t_eff = use_archive_p95_after_round && archiv.p95(elapsed_s) ? archiv.p95 : expected_trial_elapsed_s
+trials_per_shard = max(1, floor(auto_trials_safety * shard_wall_budget_s / t_eff))
+```
+
+Feste `trials_per_shard` bleiben erlaubt; dann trägt der Anwender die Verantwortung, dass `trials × t_eff ≤ shard_wall_budget_s`.
+
+#### Referenz-Presets (Startwerte, im Szenario überschreibbar)
+
+| Profil | `expected_trial_elapsed_s` | `trial_elapsed_upper_s` | `trial_timeout_s` (Richtwert) | `trials_per_shard` (fixed) | `shard_wall_budget_s` |
+|--------|---------------------------|-------------------------|-------------------------------|----------------------------|------------------------|
+| **fast** | 1 | 5 | 30–60 | 500–2000 | 1–6 h |
+| **slow** | 45 | 120 | 150–300 | 20–80 | 6–24 h |
+
+Bei **vielen Seeds** (`--n-repeats` groß) in **einem** Trial: `expected_trial_elapsed_s` und `trial_elapsed_upper_s` beziehen sich auf **den ganzen Subprozess**, nicht auf einen einzelnen Seed.
+
+#### Vermeidung typischer Timeout-Fallen
+
+1. **GA-Job zu kurz:** Shard plant 500×1 s, Job endet nach 30 min → fast alles `timeout` oder abgeschnittenes CSV → Timeout-only (§6.5) und leere Regionen. → `shard_wall_budget_s` und Workflow-`timeout-minutes` anheben oder `trials_per_shard` senken.
+2. **Pro-Trial-Timeout zu knapp:** Langsame Parametrisierungen sterben, Front verzerrt sich zu „schnellen“ configs. → `trial_elapsed_upper_s` / `trial_timeout_s` erhöhen.
+3. **Pro-Trial-Timeout zu groß:** Ein hängender Subprozess frisst den ganzen Shard. → `trial_timeout_s` endlich lassen; `shard_wall_budget` begrenzt Gesamtarbeit.
+4. **`elapsed_s` als KPI und `time_budget_s` als Stopp:** Summen-Stopp korreliert mit einem Ziel — entweder `elapsed_s` nur Metadatum nutzen oder Stopp anderer KPI wählen (§8).
+
+Nach Runde 0: `merge_meta.json` / stdout **Hinweis**, wenn Anteil `timeout` **>** Schwellwert (Szenario `eval_timing.max_timeout_fraction`, Default 0.05) — Hinweis auf §5.4, nicht automatische Parameteränderung (v1).
+
+#### Runden-Takt vs. Latenzprofil (G2, G16, G23)
+
+| Profil | Typische Shard-Füllung | Runden-Rhythmus | Begründung |
+|--------|------------------------|-----------------|------------|
+| **fast** | großes `trials_per_shard`, `auto` mit hohem Budget | seltener manueller `gh`, lange Shards ok | Signal pro Runde für §6.5 (Δ-HV, Success) steigt mit Batch-Größe |
+| **slow** | moderates `trials_per_shard`, volles `shard_wall_budget_s` ausnutzen | **öfter** neue Runde (kleineres `trials_per_shard` **oder** bewusst kürzeres Shard-Budget), wenn Operator Merge-Feedback will | Eine Runde kann **Tage** Wandzeit sein — das ist **Betriebsmodus**, kein BO-Step; Taktung = menschliches `workflow_dispatch` (G23) |
+
+Merge-Heuristiken (§6.5) sind an **abgeschlossene GA-Runs** gekoppelt, nicht an Sample-Efficiency pro Eval wie [Ax `run_trials`](https://ax.dev/docs/tutorials/automating/) oder MORBO.
 
 ---
 
-## 9. Testbarkeit (lokal + CI)
+## 6. Algorithmen
 
-Das Tool soll **unabhängig** und **einfach testbar** sein:
+### 6.1 Regionen platzieren (Runde 0 und Exploration)
 
-### Lokal
-- Ein einzelner Entwickler kann eine Runde mit 1–3 Bällen und wenigen Trials pro Ball auf seiner Maschine fahren (Debug- oder Release-Build des Eval-CLI nötig).
-- `cargo test` für Rust-internen Kern (Ball-Geometrie, Pareto-Filter, Region-Score) ohne Eval-CLI.
-- Ein kleines synthetisches Fixture-Datensatz (wenige hundert Zeilen) reicht für einen Rauchtest.
+| Methode | Nutzen |
+|---------|--------|
+| **FPS (greedy k-Center)** | Default auf gültigen Punkten in \([0,1]^d\) |
+| **LHS-Anker für ersten Punkt** | Reproduzierbarere Abdeckung |
+| **Neue Exploration-Regionen** | Zufälliges / FPS-Zentrum, `operator=explore` |
 
-### GitHub Actions
-- Ein CI-Workflow fährt eine reduzierte Runde (z. B. 2 Bälle, je 5 Trials) auf einem kleinen synthetischen Datensatz.
-- Ein zweiter Workflow (manuell auslösbar) fährt eine echte Runde auf einem echten ARFF.
-- Alle Artefakte (`pareto_front.csv`, `regions.csv`) werden als CI-Artifacts hochgeladen und können inspiziert werden.
+**Geometrie:** Axis-aligned Box um Zentrum; Halbachsen z. B. `η ·` Abstand zum nächsten Zentrum (`η ∈ [0.4, 0.7]`), Überlappung **erlaubt**. Keine Pflicht zu Kugeln oder disjunkten Voronoi-Zellen.
+
+**`n_regions`:** Pro Runde `n_regions[k] ≤ max_regions` (Cap = parallele GA-Jobs). Welche Regionen in k+1 entstehen, verwerfen oder erkunden, regelt **§6.5** (G2).
+
+**Runde 0:** `operator=initial`, Kantenlänge `L = L_init` (Default **0.8** im normierten kontinuierlichen Raum, analog TuRBO), Box wie oben; `parent_box` = dieselbe Box (Snapshot für späteres Wide-Sampling).
+
+### 6.2 Lokale Suche im Shard
+
+| Phase | Verhalten |
+|-------|-----------|
+| **v1 Kern** | Sobol/LHS + 2D-Pareto-Filter über Trials des Shards (siehe Sampling-Split unten) |
+| **Wiederbesuch** | Optional SMS-EMOA / ParEGO mit Pop ≤ Budget |
+
+**Budget:** Default `trials_per_shard = 15` (CI: 5). Produktiv: **hunderte bis tausende** Trials pro Shard möglich, wenn `eval_timing.profile=fast` (§5.4). `trials_per_shard_mode=auto` nutzt `shard_wall_budget_s` und `expected_trial_elapsed_s` bzw. Archiv-`p95`. Pro Runde und Region gilt **ein** geplantes Batch — kein inneres TuRBO mit GP; bei großem Budget optional SMS-EMOA (§6.2 oben).
+
+**Sampling-Split (G2, eine `region_id` pro Shard):** Anteile `refine_fraction` / `wide_fraction` (Default **0.65 / 0.35**, Summe 1):
+
+| Anteil | Wo sampleln | Wann |
+|--------|-------------|------|
+| `refine_fraction` | Aktuelle Trust-Box (Zentrum = Anker, Halbachsen ∝ `L`, §4.5 nur kontinuierliche Dims) | Immer wenn Box definiert |
+| `wide_fraction` | **`parent_box`** (vor Verengung gespeicherter Fußabdruck der Region) | Region mit `parent_box` strikt größer als aktuelle Box; sonst Anteil fällt auf Trust-Box zurück |
+
+Jeder Trial ist ein voller Eval; die Anteile sind **fest** pro Shard (z. B. 10+5 bei 15 Trials), nicht adaptiv innerhalb der Runde. Kategorien: volle Liste pro Trial (§4.5).
+
+**Dedup (G9):** Vor Eval globalen Hash prüfen (`param_hash` inkl. `dataset_fingerprint`, §14.5). Kollision → Resample innerhalb der Region; nach **`max_hash_resamples`** (Default **32**, Szenario) → Trial **`status=dedup_skipped`**, **kein** Eval, zählt **nicht** für UCB und nicht für `max_evals`.
+
+### 6.3 Region-Score & Auswahl
+
+**v1-Score (kein Qualitäts-Skalar über beide KPIs):**
+
+```
+score = w_hv · HV_contrib_2d′ + w_ucb · sqrt(ln N / n_trials) + w_cover · uncovered_volume_proxy
+```
+
+`HV_contrib_2d′` = `HV_contrib_2d` nach Überlappungsfaktor (unten).
+
+#### `HV_contrib_2d` (G3): volles Δ-Hypervolumen pro Region, nur Runde k
+
+**Zeitfenster:** nur **diese Merge-Runde** `k` (nicht kumuliert über alle Runden). In `regions.csv` zusätzlich `hv_contrib_round` loggen; ältere Runden nur Audit, nicht im Score.
+
+**Gemeinsame HV-Welt (wie §8.1, G21):** Ziele nach Sense auf „maximieren“ drehen, Min/Max gemäß `pareto.hv_scale` auf \([0,1]\) skalieren, Referenzpunkt `hv_ref` (Default Nadir − 5 %). Derselbe Referenzpunkt und dieselbe Skalierung für alle Fronten dieser Berechnung.
+
+**Fronten:**
+
+| Symbol | Definition |
+|--------|------------|
+| `A_{k-1}` | `global/archive.csv` **vor** Anhängen der Trials von Runde `k` (Merge-Snapshot). |
+| `T_k` | Alle `status=ok`-Trials aus Runde `k` (alle Shards), mit `region_id`. |
+| `F_k` | 2D-Pareto-Front über `A_{k-1} ∪ T_k` (nach Archiv-Dedup-Regel §7). |
+| `F_k^{-R}` | Front über `A_{k-1} ∪ { t ∈ T_k \| t.region_id ≠ R }`. |
+
+**Beitrag der Region R:**
+
+```text
+HV_contrib_2d(R) = max(0, HV(F_k) − HV(F_k^{-R}))
+```
+
+- Trials von R mit `status≠ok` fließen nicht in `T_k` ein.
+- **Dedup:** gleiche `param_hash`-Regel wie §7; `region_id` kommt vom **behaltenen** Trial (besserer KPI-Vektor, sonst letzter).
+- **Keine Doppel-Attribution auf Punkte:** Es zählt nur der **marginal globale** Effekt „Runde ohne R“; zwei Regionen können beide &gt; 0 haben, aber nicht durch denselben `param_hash`.
+
+**Summe über Regionen:** ∑_R `HV_contrib_2d(R)` kann **größer** sein als `HV(F_k) − HV(F_{k-1})` (gemeinsamer Fortschritt wird mehrfach „erklärt“). Deshalb Überlappungsfaktor auf den Score, nicht auf die Roh-Δ-HV-Logs.
+
+#### Überlappung (kontinuierliche Dims, günstig)
+
+Nur wenn `HV_contrib_2d(R) > 0`:
+
+```text
+overlap(R, S) = Vol(B_R ∩ B_S) / min(Vol(B_R), Vol(B_S))   # Boxen aus Region-Spec, §4.5 nur kontinuierliche Dims
+HV_contrib_2d′(R) = HV_contrib_2d(R) · (1 − λ · max_{S≠R} overlap(R, S))
+```
+
+`λ` im Szenario, Default **0.3** (`region_overlap_lambda`). Explore-Regionen ohne Vorgänger-Box: `overlap = 0` mit nicht-explore-Nachbarn.
+
+#### UCB, Exploration, Fallback
+
+- **UCB:** `n_trials` = Anzahl Trials mit `status=ok` **in dieser Region** (kumuliert über Runden, aus Archiv). `timeout`, `eval_error`, `invalid_params`, `dedup_skipped` zählen nicht (§5.3, G8). Term: `sqrt(ln N / max(1, n_trials))` mit globalem `N` = alle `ok`-Trials im Lauf.
+- **explore_fraction:** Anteil komplett neuer Regionen (z. B. 0.2–0.3, optional Decay).
+- **Fallback:** Weniger als **5** `ok`-Trials im Gesamtarchiv **oder** degenerierte Skalierung → `w_hv` effektiv 0, Ranking nur UCB + `uncovered_volume_proxy`.
+
+### 6.4 Stammbaum (leichtgewichtig)
+
+Jede Region: `region_id`, `parent_region_id`, `birth_round`, `operator ∈ {initial, refine, explore}` (`split` **v2**, nicht v1).
+
+### 6.5 Merge → `next_regions.json` (G2, merge-gesteuerte Trust-Regionen)
+
+**Benennung:** v1 ist **merge-gesteuerte Trust-Regionen ohne Surrogat** (regionalisierter Batch-Search mit Box-Adaptation) — **nicht** TuRBO/MORBO im engeren Sinn (kein GP, kein Acquisition pro Trial). TuRBO/MORBO liefern die Metapher für `L`, Success/Failure und Restart.
+
+Anlehnung an TuRBO / MORBO (Expand/Shrink, Restart), aber **ohne GP** und **ohne Success/Failure pro Trial** — nur **pro abgeschlossener Runde** `k`. Merge-Entscheidungen sind damit an die **Shard-Fertigstellung** / **CI-Run-Ende** gekoppelt (§10.0); große `trials_per_shard` (§5.4) verbessern die Signalqualität pro Runde, verlängern aber die Wandzeit bis zum nächsten Merge.
+
+#### Region-State (in `next_regions.json` / Stammbaum)
+
+| Feld | Bedeutung |
+|------|-----------|
+| `center` | Anker in normierten kontinuierlichen `search`-Dims |
+| `L` | Relative Kantenlänge der Trust-Box (`L_init` … `L_max`) |
+| `parent_box` | Äußere Box für Wide-Sampling (Snapshot) |
+| `succ_streak`, `fail_streak` | Aufeinanderfolgende Erfolgs-/Misserfolgs-**Runden** |
+| `operator` | `initial` \| `refine` \| `explore` |
+
+#### Erfolg / Misserfolg (Runde k)
+
+| | Kriterium |
+|---|-----------|
+| **Success** | `HV_contrib_2d(R) > hv_success_eps` (Default **0**, Produktion: &gt; 0 setzen, G17) **oder** mindestens ein Punkt in `pareto_front_delta` mit Trial `region_id=R` |
+| **Expand-fähig** (`L` verdoppeln, `τ_succ`) | **nur** wenn `HV_contrib_2d(R) > hv_success_eps`. Rein **Delta-Punkt** ohne positiven Δ-HV-Beitrag: zählt als Success (`fail_streak = 0`), erhöht **`succ_streak` nicht** — verhindert Rausch-Expand (§14.7) |
+| **Failure** | `HV_contrib_2d(R) = 0` **und** mindestens ein `ok`-Trial von R in Runde `k` (Region hat Budget verbraucht ohne messbaren Front-Fortschritt) |
+| **Neutral** | Kein `ok`-Trial in k (Shard ausgefallen / nur Dedup) → Streaks **nicht** ändern |
+| **Timeout-only** | Mindestens ein `timeout`-Trial von R in k, aber kein `ok`-Trial → `fail_streak += 1` (Region verbraucht Budget ohne KPI-Information; verhinderte Endlos-Exploration durch Timeouts) |
+
+Nach Merge: **Expand-fähig** oder `HV_contrib_2d > hv_success_eps` → `succ_streak += 1`, `fail_streak = 0`; **Success nur Delta-Punkt** → `fail_streak = 0`, `succ_streak` **unverändert**; Failure → `fail_streak += 1`, `succ_streak = 0`; Neutral → Streaks unverändert.
+
+#### Kantenlänge `L` (nach Runde k, vor Planung k+1)
+
+| Bedingung | Aktion |
+|-----------|--------|
+| `succ_streak ≥ τ_succ` (Default **1**) | `L ← min(L_max, 2L)` — **vergrößern**, nicht weiter fokussieren |
+| `fail_streak ≥ τ_fail` (Default **2**) | `L ← L/2` |
+| `L < L_min` (Default **0.08**) | Region **terminieren** (verwerfen); Slot in k+1 für `explore` |
+
+Default `L_max = 1.0`, `L_init = 0.8`. Schwellen im Szenario; CI mit `trials_per_shard=5` darf `τ_fail = 1` setzen.
+
+**Trust-Box vs. Ausbreitung:** `L` steuert die **aktuelle Trust-Box** um den Anker. Eine erfolgreiche Region darf `L` bis `L_max` vergrößern (verdiente Expansion, TuRBO-Muster). Das ist **kein** Rettungsmechanismus für schlechte Regionen: bei `fail_streak ≥ τ_fail` schrumpft/terminiert die Region statt auszuweichen. Slots werden über `explore` neu vergeben, nicht über Ausbreitung misslungener Boxen.
+
+**Beide** Sampling-Boxen werden auf den Geburts-Footprint geclippt: die `refine`-Box (`center` ± `L`) und die `wide`-Box (`parent_box`) dürfen nie außerhalb des Geburts-Footprints der Region (Runde `birth_round`) liegen. Reallokation außerhalb des Footprints erfolgt nur durch Terminierung der Region und Neubelegung des Slots mit `explore`.
+
+**Kein** automatisches Halbieren jeder Runde bei „gutem“ HV — Fokus nur über Failure-Streak oder explizites Refine-Geometry (Anker + `L`), Success kann weiten.
+
+#### Verwerfen vs. letzte Gegenprobe
+
+Region **kommt nicht** nach k+1, wenn:
+
+- terminiert (`L < L_min` nach Shrink), **oder**
+- `fail_streak ≥ τ_fail` **und** `n_trials_ok(R) ≥ min_trials_to_discard` (Default **`trials_per_shard`**, ein volles Shard-Budget) **und** letzte relevante Runde Failure war.
+
+**Letzte Gegenprobe** (optional, Default **an**): wenn `n_trials_ok(R) < min_trials_to_discard` und Failure in k, **einmal** noch in k+1 mit `wide_fraction = 1.0`, `L` unverändert, `operator=refine` — nur `parent_box`, kein engeres Refine. Danach gilt normale Verwerf-Regel.
+
+#### Refine-Geometrie für k+1 (Region überlebt oder Gegenprobe)
+
+1. **Anker:** Trial aus `pareto_front_delta` mit `region_id=R`; sonst bester `ok`-Archiv-Trial der Region auf `F_k` (HVC-Tie-Break: höherer Δ-HV-Round-Beitrag).
+2. `center` = Anker (kontinuierliche Dims); Box-Halbachsen = Basis (η-Heuristik §6.1 am **Geburt**-Snapshot) × `L`.
+3. `parent_box` = bisherige `parent_box` **vereint** mit alter Trust-Box, aber auf maximal den Geburts-Footprint der Region begrenzt (Snap auf die Box von Runde `birth_round`). **Kein Ausbreiten schlechter Regionen:** `parent_box` dient nur als Wide-Sampling-Fußabdruck innerhalb des bekannten Geburtsgebiets; es wird nie über den Geburts-Footprint hinaus ausgedehnt, auch nicht bei Repeated-Failure. Slot-Neubelegung erfolgt stattdessen über verworfene/terminierte Regionen → `explore` (siehe §6.5 Slots).
+
+#### Slots für Runde k+1
+
+```text
+E_explore = max(1, floor(explore_fraction · max_regions))   wenn max_regions ≥ 2, sonst 0
+E_carry   = max_regions − E_explore
+```
+
+1. Alle Regionen von Runde k bewerten (§6.3 `score`).
+2. **Terminierte / verworfene** Regionen entfernen (inkl. `fail_streak ≥ τ_fail` mit `n_trials_ok ≥ min_trials_to_discard`); freie Slots zählen zu `E_explore`. Ein hoher UCB-Score schützt eine verworfene Region **nicht** vor dem Rauswurf.
+3. **Top-`E_carry`** überlebender, nicht-terminierter Regionen (nach `score`) bekommen Refine-Geometrie wie oben, `operator=refine`, neue `region_id`, `parent_region_id` gesetzt.
+4. **`E_explore`** (plus freie Slots): neue `operator=explore`-Regionen — Zentrum per FPS auf Archiv bzw. uncovered (kontinuierliche Dims), `L = L_init`, `parent_box` = Startbox §6.1.
+5. `n_regions[k+1] ≤ max_regions` (Default: **Slots nicht zwingend voll füllen**); freie Slots verbleiben unbesetzt, wenn zu wenige überlebende Regionen vorhanden sind. `fill_regions: true` erzwingt Auffüllen bis `max_regions` mit `explore`-Regionen (Vorsicht: starker Explorations-Bias in späten Runden).
+
+**`split`:** nicht in v1 (zwei Kinder pro Parent = 2 Slots + fragile Tests); bei Bedarf v2.
+
+#### Literatur
+
+TuRBO: Expand bei Success, Shrink/Restart bei Failure ([Eriksson et al., NeurIPS 2019](https://arxiv.org/html/1910.01739v4)). MORBO: Success wenn Kandidaten aus einer TR die **globale HV** verbessern; Zentrum oft max. HVC auf der PF ([Daulton et al.](https://arxiv.org/abs/2109.10964)). Neuere TR-MOBO-Richtungen: **NOSTRA** (Trust Regions bei noisy/sparse MOBO, 2025), **MORBES** (regionalisiert, Entropy statt HV, 2024). Pareo v1: **kein** Surrogat; TuRBO/MORBO nur für **Geometrie** (`L`, Terminierung) und Literatur-Vergleich (§14.7).
+
+**Abweichung MORBO (bewusst):** Success in §6.5 ist **pro Merge-Runde** und lockerer (**Δ-HV′ > 0 oder** Punkt in `pareto_front_delta`), nicht „jeder Batch verbessert globale HV“. Bei großem `trials_per_shard` (§5.4) nähern sich die Kriterien der MORBO-Idee; bei CI-Defaults nicht.
 
 ---
 
-## 10. Offene Themen / Fragen
+## 7. Merge & globale Pareto-Front
 
-1. **Welche zwei Ziele genau als Standard?** `h_ami` vs. `target_sampling_rate`, oder erst einmal das aktuelle `--metric`? (Entscheidung: kommen von außen, Name egal, nur min/max relevant.)
-2. **Wie viele initiale Bälle (`x`)?** Soll das gleich der Anzahl paralleler GitHub-Jobs sein.
-3. **Wie viele Trials pro Shard und Runde?** Abhängig von Einzellauf-Zeit und GA-Limit.
-4. **Welcher Region-Score zuerst?** Einfacher UCB-Ansatz (`mean + c * std/sqrt(n) + radius-bonus`) oder Hypervolume-basiert?
-5. **Soll das Tool das Eval-CLI über `Command` aufrufen und CSV parsen, oder gibt es eine dünne Rust-API?** Subprozess ist vorgegeben, aber das Parsing muss definiert werden.
-6. **Wie wird die nächste Runde ausgelöst?** `workflow_dispatch` (manuell) oder automatisches `repository_dispatch` aus dem Merge-Job?
-7. **Sollte es eine Python-Prototyp-Phase geben, bevor der Rust-Kern geschrieben wird?** (Empfehlung: direkt Rust, da das Tool ohnehin in Rust geschrieben werden soll.)
+1. Alle `round-<k>/shard-<i>/trials.csv` laden.
+2. **Kumulatives** `global/archive.csv`: anhängen, pro `param_hash` **bester KPI-Vektor behalten** (ε-Dominanz §7.1). Bei **inkomparablen** Punkten (keines dominiert das andere mit ε) gilt deterministisches Tie-Breaking: erst primäres Ziel (nach `sense`), dann sekundäres Ziel, dann älterer `run_id` / Zeitstempel gewinnt. Ein Re-Lauf darf einen bestehenden `ok`-Eintrag nicht durch einen schlechteren überschreiben.
+3. Nur `status=ok` → Zielvektoren; **2D-ND-Sweep** mit `pareto.epsilon` (§7.1). Dieselbe ε-Regel für `HV_contrib_2d` und kumulative Front wie für die Ausgabe-CSVs.
+4. Schreiben:
+   - `global/pareto_front_latest.csv`
+   - `round-<k>/pareto_front_delta.csv` (neue/kommende Frontpunkte)
+   - `round-<k>/regions.csv` (Scores, Stammbaum-Felder)
+   - `round-<k>/next_regions.json` (**Single Source of Truth** für Runde k+1; Erzeugung §6.5)
+
+**Kumulativ — Pro/Con:** Eine Front für Entscheidungen und HV-Stopp; Merge lädt immer Archiv. Round-Delta hält Runden vergleichbar.
+
+### 7.1 ε-Dominanz (G17, v1)
+
+Ziele werden für den Vergleich auf „**größer ist besser**“ gedreht (wie §8.1). Sei \(g_i\) der so transformierte Wert und \(\varepsilon_i \geq 0\) aus `pareto.epsilon[i]` in **Roh-Einheiten** der jeweiligen KPI-Spalte (vor Min/Max-Normierung).
+
+**ε-Dominanz:** Punkt **a** dominiert **b**, wenn für alle \(i\): \(g_i(a) \geq g_i(b) + \varepsilon_i\), und für mindestens ein \(i\) strikt \(>\).
+
+| Default v1 | Wert | Nutzen |
+|------------|------|--------|
+| `pareto.epsilon` | `[0.0, 0.0]` | Exakte 2D-ND (CI, deterministischer Mock) |
+| Produktion (Empfehlung) | manuell, z. B. `[0.002, 0.5]` | AMI vs. `elapsed_s` — domänenspezifisch kalibrieren |
+
+**Nicht in v1:** `epsilon_auto` aus Archiv-Seed-Std; probabilistische / unsichere Pareto-Menge (vgl. NOSTRA, §14.7).
+
+**HV & Stopp:** Hypervolume (§8.1) und Region-Score (§6.3) arbeiten auf der **ε-Pareto-Menge** der normalisierten Punkte. Für HV werden dieselben \(\varepsilon_i\) auf die normalisierte Skala abgebildet: \(\varepsilon_i' = \varepsilon_i / \max(\Delta_i, \epsilon_{floor})\), wobei \(\Delta_i\) die Archiv-Spannweite von Ziel \(i\) (nach Sense-Flip) und `epsilon_floor` ein Szenario-Default (z. B. `1e-9`) gegen degenerierte Intervalle ist.
+
+**Tests:** `moo` — zwei Punkte innerhalb ε → höchstens einer auf der Front; HV(ε) ≤ HV(strict) bei gleicher Menge mit zusätzlichen ε-dominierten Punkten.
 
 ---
 
-## 11. Erste Meilensteine
+## 8. Stopp-Bedingungen
 
-- [ ] Repo `pareo` anlegen
-- [ ] `KONZEPT.md` + `AGENTS.md` schreiben
-- [ ] Rust-Grundgerüst: `Cargo.toml`, `src/main.rs`, Config-Struktur
-- [ ] `space.rs`: Suchraum-Definition mit Ranges und Log-Scale
-- [ ] `balls.rs`: Farthest Point Sampling + Ball-Geometrie
-- [ ] `moo.rs`: Lokaler Pareto-Filter (gierig oder minimaler NSGA-II)
-- [ ] `eval_client.rs`: Aufruf von `sdostream-clust-eval` als Subprozess, CSV-Parsing
-- [ ] `orchestrator.rs`: Runden-Logik und Merge
-- [ ] Lokaler Rauchtest mit synthetischem Datensatz
-- [ ] GitHub-Actions-Workflow für Modell B (Shards + Merge)
+Konfigurierbare Liste (einzeln testbar in `cargo test`):
+
+| ID | Bedingung |
+|----|-----------|
+| `max_rounds` | |
+| `max_evals` | Zeilen in `global/archive` mit `ok` |
+| `hv_eps` | Relativer HV-Gewinn unter Schwellwert (§8.1) |
+| `hv_patience` | Mehrere Runden unter `hv_eps` |
+| `time_budget_s` | Summe `elapsed_s` in Archiv (`ok`) |
+| `incomplete_round` | **Default v1:** Merge mit Flag `incomplete_round=true` in `round-<k>/merge_meta.json`, wenn erwartete Shards fehlen oder leer sind; `next_regions.json` trotzdem aus vorhandenen Daten (Scores konservativ). Hart abbrechen nur wenn **kein** Shard-Daten liefert. |
+| `incomplete_round` TR-Policy (G24) | Default **`merge.freeze_tr_on_incomplete: true`:** bei `incomplete_round=true` **keine** Verwerfung/Termination und **kein** `L`-Shrink/Expand aus Runde k — Geometrie und Streaks der überlebenden Regionen **einfrieren** (Kopie aus Eingabe-State); nur Scores/Archiv aktualisieren. Bei `false`: normale §6.5-Regeln (riskant: fehlende Shards bestrafen andere Regionen). |
+| `incomplete_round` Operator (G24) | **Kein** empfohlenes „Replay“ derselben Runde: fehlende/leere Shards haben meist **Ursache** (Job-`timeout-minutes`, `shard_wall_budget_s`, `trial_timeout_s`, OOM, Artifact — §5.4). Merge liefert `missing_shards` + Hinweis auf Timing; nächster Schritt = **Ursache beheben**, dann **k+1** mit eingefrorener oder regulärer TR-Geometrie — nicht dieselbe Runde wiederholen in der Hoffnung auf Vollständigkeit. |
+
+### 8.1 Hypervolume-Stopp (G5, G17, G21, v1-Default)
+
+2D-HV nur über **normalisierte** Ziele (nach Sense: „größer ist besser“), auf der **ε-Pareto-Menge** nach §7.1:
+
+1. Pro Ziel Min/Max für die Normierung (G21):
+   - **`pareto.hv_scale: running`** (Default v1, CI): Min/Max aus allen `ok`-Zeilen im Archiv **bis Runde k** (laufend).
+   - **`pareto.hv_scale: fixed_after_round`** mit `hv_scale_fixed_after_round: r` ( **Empfehlung Produktion**, oft `r: 0`): Min/Max nach Abschluss von Runde `r` in `merge_meta`/`global` persistieren (`hv_scale_bounds.json` o. Ä.) und für HV-Stopp, `HV_contrib_2d` (§6.3) und relative `hv_eps` **unverändert** weiterverwenden — weniger Sprünge durch neue Extreme in späteren Runden.
+2. Linear auf \([0,1]\) skalieren; degeneriertes Intervall → Stopp inaktiv. Mindestens **5** `ok`-Trials, sonst HV-Stopp **inaktiv**.
+3. ε auf normierte Skala (§7.1); ND-Sweep → Menge für HV.
+4. **Referenzpunkt** für HV: `ref_i = -0.05` (5 % unter dem normalisierten Nadir) — oder im Szenario `hv_ref: [r0, r1]` überschreiben.
+5. `hv_eps`: relativer Zuwachs \((HV_k - HV_{k-1}) / HV_{k-1}\) der kumulativen Front; unter Schwellwert zählt für `hv_patience`.
+
+Zu großes `pareto.epsilon` kann `hv_eps` früh auslösen — dann `hv_patience` / ε gemeinsam tunen. Feintuning der Schwellen → Implementierung/CI; Semantik hier fixiert.
+
+**Nicht-stationäre Skalierung (G21):** Bei `hv_scale: running` können relativer `hv_eps` und `HV_contrib_2d` Fortschritt mit **Skalenverschiebung** verwechseln. Interpretation: Stopp und Region-Score messen **interne** Konsistenz des Laufs, nicht absolute Domänen-Qualität ohne Hold-out-Referenz. `merge_meta.json`: Feld `scale_delta` (max. relative Änderung der gespeicherten Bounds ggü. k−1) + **Warnung** über Schwellwert (Implementierung).
+
+**Gemeinsame HV-Welt (§6.3):** Region-Score nutzt dieselbe `hv_scale`-Policy wie §8.1 (nicht separate Skala).
+
+---
+
+## 9. Architektur (Rust)
+
+```
+pareo/
+├── Cargo.toml
+├── KONZEPT.md
+├── AGENTS.md
+├── src/
+│   ├── main.rs           # CLI: plan-round, run-shard, merge-round, validate-space
+│   ├── space.rs          # SearchSpec, log₂/log₁₀, Validator, Hash
+│   ├── region_geom.rs    # Trust-Box, FPS, Projektion (früher „balls.rs“)
+│   ├── region.rs         # Score, Stammbaum, next_regions
+│   ├── moo.rs            # 2D-ND, ε-Dominanz, optional SMS-EMOA
+│   ├── trial.rs
+│   ├── eval_client.rs    # Subprozess + CSV; Trait EvalBackend
+│   ├── mock_eval.rs      # Analytische KPIs für Tests
+│   ├── stop.rs           # Stopp-Policies
+│   ├── orchestrator.rs
+│   └── config.rs
+├── ci/scenarios/         # wie sdo-eval (später)
+├── trials/
+└── out/
+    ├── global/archive.csv
+    ├── global/pareto_front_latest.csv
+    └── round-<k>/…
+```
+
+**CLI (Skizze):** `--objective name:sense`, `--max-regions`, `--trials-per-shard`, `--explore-fraction`, Score-Gewichte, `--aggregator`, `--seed`, `--mock-eval`.
+
+**Subprozess-Parsing:** Vertrag: welche CSV (`summary` vs. `detail`), Spaltennamen für die zwei KPIs; Exit-Code ≠ 0 → `eval_error`.
+
+**`trials.csv`-Pflichtspalten (G10, v1):** `run_id`, `round_index`, `region_id`, `shard_index`, `param_hash`, `status`, beide Ziel-Spalten, `elapsed_s`, `scenario_name`, `space_version`, `dataset_fingerprint`, `pareo_version` (Cargo-Version oder `git describe`). Optional: `eval_git_sha`, `pareo_git_sha`, `workflow_run_id`, `setup_elapsed_s`, `eval_elapsed_s` (Setup vs. reiner Eval-Zeit; empfohlen für G16/G25-Kalibrierung).
+
+---
+
+## 10. GitHub Actions (Modell B)
+
+### 10.0 Infrastruktur-Profil (warum GA, was v1 voraussetzt)
+
+Pareo ist **primär** für die Art Parallelität und Zustandslosigkeit ausgelegt, die **GitHub Actions (und vergleichbares CI)** heute typischerweise bietet — nicht für einen dauerhaften HPO-Cluster.
+
+#### Was GA (v1) hergibt — und was Pareo daraus macht
+
+| CI-Fähigkeit | Rolle in Pareo | Bewusste Nicht-Nutzung |
+|--------------|----------------|-------------------------|
+| **Matrix-Job** mit fester Größe `max_regions` | ein Slot = eine Region / Shard | dynamische Worker-Skalierung wie Ray (`num_workers`) |
+| **`needs` / Job-Graph** | Shards → Merge seriell pro Runde | Closed Loop innerhalb eines Runs (Ax Scheduler) |
+| **Artifacts** Upload/Download | `pareo-state-round-<k>`, `pareo-archive-<slug>`, `trials.csv`, Toolchain-Binaries (G1, G12) | zentrales RDB (Optuna Storage), Ray `storage_path` |
+| **`workflow_dispatch`** + Inputs | menschlich getriggerte Runde k+1, `prior_workflow_run_id` (G23) | `repository_dispatch`-Kette (v1.1) |
+| **Job-`timeout-minutes`** | äußere Kappe über `shard_wall_budget_s` (G16) | Unbegrenzte Worker-Lifetime |
+| **Concurrency** | `concurrency: group: pareo-${{ inputs.scenario_slug }}`, `cancel-in-progress: false` — verhindert überlappende Runs für dasselbe Szenario/Artifact-Slot | Parallele Runs für ein Szenario |
+| **Kein Secrets in Maske** | Szenario im Git, `gh workflow run …` copy-paste (§11) | Dashboard ruft API mit Token |
+
+**Kernidee:** Der **Merge-Job** ist der einzige Ort, an dem globaler Zustand zusammenfließt — analog zu einem reduzierten „Reducer“, während Matrix-Jobs **embarrassingly parallel** nur `run-shard` ausführen. Zwischen **Workflow-Runs** ist der **Artifact-Store** die Study-Datenbank.
+
+#### Grenzen der GA-Welt (offene Flanken → G7, G12, G23, G25)
+
+- **Artifact-Retention** und Größenlimits: State-Bundle + Archiv müssen geplant werden (§10.2); kein Ersatz für Langzeit-DB.
+- **Matrix-No-Ops:** feste `max_regions`-Slots auch bei kleinem `n_regions` — einfacher Graph, etwas verschwendete Job-Slots (G7).
+- **Cold start pro Shard:** Download Toolchain + `pareo` + ggf. Daten; in `job_overhead_s` einkalkulieren (G25).
+- **Kein Inter-Trial-Callback:** innerhalb eines Shard-Jobs nur Batch-Sampling (§6.2), kein Modell-Update nach jedem Eval — strukturell anders als qNEHVI-Batches in [BoTorch/Ax](https://botorch.org/docs/tutorials/multi_objective_bo).
+
+#### Datenzugriff auf dem Runner (nach sdo-eval-Muster)
+
+Pareo folgt dem etablierten Muster aus `sdo-eval` und packt große Daten **nicht** in eigene Artifacts:
+
+- **Daten-Repo** (z. B. `5imonk/sdo-data` oder ein lokales Äquivalent) wird im Shard-Job über `actions/checkout` ausgecheckt, typisch unter `$GITHUB_WORKSPACE/data` (Token `DATA_TOKEN || github.token`).
+- Das Szenario referenziert **relative Pfade** in diesen ausgecheckten Tree (z. B. `--file external/rialto.arff`, `--data-dir .../data`, `--cut synthetic/...`). Pareo reicht diese Pfade unverändert an das Eval-Binary weiter.
+- **`dataset_fingerprint`** wird aus dem Datenquellen-Identifikator abgeleitet: Commit-SHA (oder Tag) des Data-Repos + relativer Pfad + optional `dataset_id`. Der Pfad allein reicht nicht für Reproduzierbarkeit (gleicher Pfad, anderer Inhalt). Der Pfad dient nur der Anzeige.
+- **Daten-Cache:** Bei wiederholtem Shard-Start für denselben Data-Ref kann `actions/cache` auf den ausgecheckten Data-Tree angewendet werden; der Checkout bleibt die autoritative Quelle.
+
+#### Portabilität (später, nicht v1-Spec)
+
+Gleiches **Modell B** lässt sich auf **GitLab CI Matrix**, **Buildkite**, **Slurm-Array + gemeinsames NFS/Objekt-Store** mappen, solange: (1) parallele Worker, (2) deterministischer Merge-Schritt, (3) versionierter Datei-Zustand zwischen Wellen. v1 standardisiert auf GA-Syntax in `ci/`.
+
+---
+
+Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15, §10.1).
+
+**Job-Kette (Eval-Workflow):** `build-eval-toolchain` → `build-pareo` → `shard` (Matrix) → `merge`.
+
+| Job | Aufgabe |
+|-----|---------|
+| `build-eval-toolchain` | Checkout `sdo-eval`, `sdo`, `mtree`, ggf. `sdo-data`; Release-Build `sdostream-clust-eval`; Upload Artifact **`eval-toolchain-<cache_key>`** |
+| `build-pareo` | Checkout **dieses** Repo; `cargo build --release`; Upload **`pareo-<pareo_sha>`** |
+| `shard` | Nur Download beider Artifacts + Lauf **`pareo run-shard`** (Eval dominiert Laufzeit). Job-`timeout-minutes` **>** Szenario `shard_wall_budget_s` + Puffer (§5.4). |
+| `merge` | Shard-CSVs, **`pareo merge-round`**; Upload `pareo-state-round-<k>` **und** `pareo-archive-<scenario_slug>` (G12, §10.2) |
+
+`cache_key` für Eval: Hash aus den eingecheckten Git-SHAs (und ggf. Rust-Toolchain) von `sdo-eval`, `sdo`, `mtree` — Rebuild nur bei Dependency-Wechsel. `actions/cache` auf dem Build-Job ist erlaubt, Artifact bleibt die Schnittstelle für Shards.
+
+**Mock-Workflow (`MOCK_EVAL=1`, §12.2):** nur `build-pareo` → `shard` → `merge`; **kein** `build-eval-toolchain`, kein `sdo`-Checkout.
+
+### 10.1 Build-Artifacts (G15, v1-Default)
+
+**Warum zwei Artifacts statt einem Monolith:** `pareo`-PRs ändern sich oft, die Sdo-Toolchain selten — getrennte Cache-Lebensdauer, trotzdem **null** Sdo-Builds in Shards.
+
+| Artifact | Inhalt (min.) | Wann neu |
+|----------|----------------|----------|
+| `eval-toolchain-*` | `sdostream-clust-eval` Binary, Metadaten `eval_git_sha` (Repos + SHAs), Hinweis auf `sdo-data` (Pfad oder separater Download); **`sdo-data` wird nicht ins Artifact gepackt** (zu groß) – Shards laden Daten separat über Szenario-Pfad oder `sdo-data`-Artifact | `cache_key` ändert sich |
+| `pareo-*` | `pareo` Binary, `pareo_git_sha`, `pareo_version` | Jeder Commit auf dem Workflow-`ref` |
+
+**Shard-Job:** beide Artifacts laden; `PATH` oder Szenario-Feld `eval.binary` zeigt auf entpacktes Eval-Binary. **`trials.csv`** trägt `eval_git_sha` / `pareo_git_sha` (G10).
+
+### 10.2 Run-State-Artefakte (G1, G12, v1-Pflicht)
+
+**`scenario_slug`:** stabiler Kurzname pro Szenario (Feld im JSON oder Dateiname `ci/scenarios/<slug>.json` ohne Extension). Trennt Archive verschiedener Suchläufe.
+
+| Artefakt | Inhalt (min.) | Retention (Richtwert) |
+|----------|----------------|------------------------|
+| `pareo-state-round-<k>` | `global/`, `round-<k>/` inkl. `next_regions.json`, `regions.csv`, Stammbaum | 14–30 Tage |
+| **`pareo-archive-<scenario_slug>`** | `archive.csv` (= `global/archive.csv`), `archive_meta.json` (`space_version`, `dataset_fingerprint`, `last_round_index`, `scenario_slug`) | **90+ Tage** oder unbegrenzt |
+
+Jeder erfolgreiche **Merge** aktualisiert **beide** Artefakte. Das Archiv-Artefakt überschreibt den vorherigen Stand **dieses** `scenario_slug` (ein Slot pro Szenario im Repo).
+
+**Laden vor Runde k>0** (Plan/Merge/Shard mit State, Priorität):
+
+1. `prior_workflow_run_id` gesetzt → Artifact `pareo-state-round-<k-1>` von diesem Run.
+2. Sonst → **`pareo-archive-<scenario_slug>`** vom letzten erfolgreichen Merge-Workflow **desselben** Szenarios (Repository-Default-Branch oder explizit konfigurierter Ref).
+3. Beides nicht verfügbar → **Abbruch** (kein stiller Runde-0-Reset). Lokal: `out/global/archive.csv` oder `plan-round --recover-from-archive`.
+
+Workflow-Input `archive_fallback` (Default **true**): erlaubt Schritt 2. Bei `false` nur Schritt 1 (strikt gekettete Runs).
+
+**Nachteile (bewusst):** zentraler Build-Job = Single Point of Failure (Retry); Cross-Repo-Pinning im Workflow nötig; lokal meist zwei Builds, CI zwei Downloads — dafür keine `max_regions`-fache Sdo-Kompilation.
+
+**Später (v1.1):** Docker-Image mit gleicher Semantik wie `eval-toolchain-*`; optional drittes Artifact nur für große Daten-Snapshots.
+
+**Anti-Pattern:** Matrix-Job baut Sdo + `pareo` selbst (nur Notfall/Doku).
+
+**Orchestrierung:** `workflow_dispatch` mit `scenario=….json`; Maske liefert copy-paste:
+
+```text
+git add ci/scenarios/<name>.json
+git commit -m "Add scenario <name>"
+git push
+gh workflow run pareo-round.yml --ref <branch> -f scenario=<name>.json
+```
+
+(keine Secrets, kein direkter GitHub-API-Zugriff aus der Maske.)
+
+**Runde k+1:** Liest **`round-<k>/next_regions.json`** vom Merge — nicht parallel von der Maske überschreiben (Override nur explizit, z. B. lokales `plan-round --override`).
+
+**Zustand zwischen Runden (Skizze, Details §14.3):** Szenario liegt im Git-Repo; kumulatives Archiv und `next_regions.json` kommen aus dem **Merge-Artefakt** der Vorrun.de (oder lokal aus `out/`). Runde k+1 übergibt `round_index=k+1` und einen Verweis auf den vorherigen Run (z. B. `prior_workflow_run_id` + Download des Bundles `pareo-state-round-<k>`).
+
+---
+
+## 11. Dashboard / Maske
+
+Wie `sdo-eval`: Preset + Remote-Szenario + **Commands**-Dialog.
+
+Zusätzlich für Pareo-Modus:
+
+- Zwei KPI-Selects + `max`/`min`
+- Aggregator + Parameter
+- `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste, `explore_fraction`
+- Suchraum: gleiche `spec-row`-Semantik inkl. **Log-Toggle** → `log_range` bzw. `log_int` mit Default-Basis **2**
+
+---
+
+## 12. Testbarkeit
+
+### 12.1 Ohne SDOstream (`cargo test`)
+
+| Modul | Inhalt |
+|--------|--------|
+| `space` | log₂/log₁₀, `log_int`-Gitter, fixed/search, Validator |
+| `region_geom` | Box-Clip, Überlappung, Projektion global → Region |
+| `moo` | 2D-ND, ε-Dominanz (G17), HV auf ε-Front |
+| `region` | Δ-HV (G3), `next_regions` (G2), Overlap, UCB, `HV_contrib_2d′` |
+| `merge` | Archiv: Dominanz + Tie-Break (G11); kumulative Front |
+| `stop` | jede Policy isoliert |
+| `mock_eval` | KPIs als Funktion der Params |
+
+### 12.2 CI
+
+- Workflow mit `MOCK_EVAL=1`: 2 Regionen × 5 Trials, **kein** `sdo`-Checkout.
+- Optional zweiter Workflow (manuell): echtes Eval auf kleinem ARFF.
+
+### 12.3 Lokal mit Eval
+
+1–3 Regionen, wenige Trials; synthetisches ARFF wie in `sdo-eval`.
+
+---
+
+## 13. Getroffene Entscheidungen (ehem. §10 offen)
+
+| Thema | Entscheidung |
+|--------|----------------|
+| Standard-KPIs im Code | **Keine** — nur Doku-Beispiele |
+| Regionen-Anzahl | `n_regions ≤ max_regions`, variabel pro Runde |
+| Trials / Latenz | Defaults nur CI (15 / 5 Trials); Produktion via `eval_timing` (§5.4): fast ~1 s vs. slow 60 s+; `timeout` → kein Pareto |
+| Region-Score | HV-Beitrag + UCB (+ Volumen); kein `mean_quality`-Skalar über 2 KPIs |
+| Eval-Anbindung | Subprozess + CSV-Vertrag |
+| Runden-Trigger | Zuerst manuell `gh`; `repository_dispatch` opt-in |
+| Implementierung | **Rust direkt**; Python nur Analyse-Notebooks |
+| Log-diskret | **Default log₂**, optional `log_base: 10` pro Parameter |
+| Front | **Kumulativ** + `pareto_front_delta` pro Runde |
+| Dedup / Archiv | Hash-Dedup; Re-Run → besserer KPI-Vektor; inkomparabel → Tie-Break §7 (G11) |
+
+---
+
+## 14. v1-Scope, Positionierung, offene Präzisierungen
+
+### 14.1 Was v1 bewusst ist (und was nicht)
+
+**Positionierung:** Pareo ist **kein** Ersatz für allgemeine MO-HPO-Stacks ([Optuna](https://optuna.readthedocs.io/en/latest/tutorial/20_recipes/002_multi_objective.html) MO-TPE/NSGA-II, [Ax/BoTorch](https://archive.ax.dev/versions/latest/tutorials/multiobjective_optimization.html) [qNEHVI](https://botorch.org/docs/tutorials/multi_objective_bo), [MORBO](https://arxiv.org/abs/2109.10964) — Referenz-Repo seit Okt 2023 archiviert; produktiv eher Ax). **Produktkern:** MO-Pareto-Suche unter **CI-Infrastruktur** (§10.0, §14.8): **festem Eval-Subprozess-Vertrag** (`sdostream-clust-eval`), **Region = GA-Shard**, **merge-zentriertem Zustand** (Artifacts/`archive.csv`, `next_regions.json`, Provenance G10), **`sdo-eval`-Szenario/Dashboard** — nicht maximale Sample-Efficiency pro Eval bei kleinem Budget auf dem Laptop.
+
+**Wann externe Tools statt (oder neben) Pareo:** reine Sample-Efficiency ohne CI-Runden, ≥3 Ziele, stark kategoriale Räume mit TPE-Distanzen, **Multi-Fidelity** (MO-ASHA, [Syne Tune](https://syne-tune.readthedocs.io/en/latest/_modules/syne_tune/optimizer/schedulers/multiobjective/moasha.html)), oder durchgängiger Cluster (Ray Tune + Optuna [Storage](https://optuna.readthedocs.io/en/latest/tutorial/10_key_features/004_distributed.html)) mit **closed-loop** Scheduler (Ax `run_trials`). Details §14.7.
+
+| Aspekt | v1 (Zielbild) | Bewusst später / außerhalb |
+|--------|----------------|----------------------------|
+| **Infrastruktur** | GitHub Actions Modell B (§10.0); Zustand = Artifacts + CSV | Always-on Study-DB, Ray-Head, K8s-Operator |
+| Shard-Suche | Sobol/LHS (Split Refine/Wide); optional SMS-EMOA bei großem `trials_per_shard` (G19: nicht automatisch besser bei Mini-Budget) | GP, EHVI/qNEHVI |
+| Trust Regions | **Merge-gesteuerte** Boxen: `L` expand/shrink/terminieren, Refine+`parent_box`, §6.5 | `split`, TR mit Surrogat (NOSTRA [2025](https://arxiv.org/abs/2508.16476), MORBES 2024) |
+| Lernen über Shards | Nur **nach** Merge (Archiv, kumulative Front) | Parallele TR-Koordination wie MORBO innerhalb einer Runde |
+| Ziele | Genau **zwei** KPIs, 2D-ND | 3+ Ziele, generisches HV |
+| Eval pro Pareo-Trial | **Ein** Subprozess, `--n-repeats` für Signifikanz (§5.4) | Fidelity-Rungs / MO-ASHA ([Docker et al. 2021](https://arxiv.org/abs/2106.12639), G18) |
+| Kaltstart | FPS/LHS über `[0,1]^d` | Warm-Start, Surrogat-Init |
+| Orchestrierung | GA Modell B, manuelles `gh` pro Runde (§14.3, G23) | `repository_dispatch`-Kette, Ray head/worker, Ax Scheduler |
+
+TuRBO/MORBO in §3 und §6 sind **literarische Anker** — v1 ist **merge-gesteuerte Trust-Regionen ohne Surrogat** (§6.5), nicht BO-Sample-Efficiency (§14.7).
+
+### 14.2 Bekannte Lücken & Challenge-Antworten
+
+Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort v1** (oder bewusst offen). Ausführliche Alternativen-Tabelle §14.7.
+
+| ID | Thema | Challenge (kurz) | Antwort / Status |
+|----|--------|------------------|------------------|
+| G1 | **Round-State** | Ray/Optuna: zentrales Storage; Pareo: verteilte Shards | **geschlossen v1** — `pareo-state-round-<k>` Bundle §14.3; SSoT `next_regions.json` |
+| G2 | **Merge → `next_regions`** | MORBO passt TR **pro BO-Step** an; Pareo **pro Runde** | **geschlossen v1** — §6.5; großes `trials_per_shard` mildert Taktungs-Gap (§5.4) |
+| G3 | **Region-Score** `HV_contrib_2d` | ∑ Region-Δ ≠ globales Δ; Shapley/EHVI teuer | **geschlossen v1** — Leave-one-R + Overlap auf Score §6.3; 2D-HV bleibt billig |
+| G4 | **Kategorien** | Optuna TPE: kategoriale Distanz; volle Kreuzprodukt-Suche redundant | **geschlossen v1** — §4.5 dokumentiert Bias; v2 Kopplung Kategorie↔Region |
+| G5 | **HV-Stopp** | Ax: Objective-Thresholds; relative `hv_eps` instabil bei kleinem HV | **geschlossen v1** — §8.1; Schwellen tunable; Mindest-`ok`-Trials |
+| G6 | **Doppel-Aggregation** | Noisy MO (NOSTRA): falsches Rauschmodell | **geschlossen v1** — eine Aggregationsstelle §5.2; `penalized-median` etc. |
+| G7 | **GA-Matrix / No-Ops** | Feste `max_regions`-Matrix vs. dynamische Worker | **geschlossen v1** — No-Op-Jobs §14.3; Kosten bewusst (§14.7) |
+| G8 | **Timeout/UCB** | Timeouts dürfen Exploration nicht als „besucht“ zählen | **geschlossen** — §5.3, Timeout-only §6.5 |
+| G9 | **Dedup** | Parallele Regionen: gleiche Params | **geschlossen v1** — Hash + Resample-Cap `dedup_skipped` |
+| G10 | **Provenance** | Repro & Paper-Tauglichkeit | **geschlossen v1** — Pflichtspalten §9 |
+| G11 | **Hash-Kollision** | Re-Run überschreibt; inkomparable Punkte | **geschlossen v1** — §7 Dominanz + Tie-Break |
+| G12 | **Fall-back State** | GA Artifact-Retention; Bundle fehlt | **geschlossen v1** — §10.2 `pareo-archive-<scenario_slug>` Pflicht; Ladekette State → Archive; lokal `recover-from-archive` §14.3 |
+| G13 | **Rollback Regionen** | TR-Drift ohne History-Rollback | **offen (v2):** manuell `plan-round --from-round <k>` / Override; kein Auto-HV-Rollback |
+| G14 | **Dataset im Hash** | Multi-Dataset-Fronten | **geschlossen v1** — §14.5; eine Front ≠ ein Dataset |
+| G15 | **Build pro Shard** | CI-Zeit | **geschlossen v1** — zwei Artifacts §10.1 |
+| G16 | **Latenz / Timeouts** | Fast vs. slow Evals; Job-Kill | **geschlossen v1** — §5.4 |
+| G17 | **Noisy / Seed-Varianz** | NOSTRA, BO mit intrinsischem Noise | **geschlossen v1** — Aggregatoren §5.2 + `pareto.epsilon` §7.1; probabilistisches PF **v2** |
+| G18 | **Multi-Fidelity** | MO-ASHA, Hyperband MO | **bewusst außerhalb v1** — kein `--n-repeats`-Rung-Scheduler; später wenn Fidelity im Szenario |
+| G19 | **Shard-adaptive Suche** | Nevergrad/pymoo NSGA-II bei großem Budget | **teilweise v1** — optional SMS-EMOA §6.2; Default Sobol/LHS; Benchmark in Mock CI (§14.7) |
+| G20 | **Empirie / Regression** | Ohne Ground-Truth PF unklar ob Merge hilft | **v1-Soll, nicht blockierend** — Mock mit bekannter 2D-PF läuft stabil und ist gegenüber einer einfachen globalen Baseline (Sobol/LHS + 2D-Filter) bei gleichem Eval-Budget nicht offensichtlich schlechter; kein statistischer Nachweis, kein GA-Gate (§12.1, §14.7) |
+| G21 | **Nicht-stationäre HV-Skalierung** | Archiv-Min/Max verschiebt normiertes HV / `hv_eps` | **geschlossen v1** — `hv_scale` §8.1; Default `running`; **Produktion:** `fixed_after_round: 0`; `scale_delta`-Warnung in `merge_meta` (Implementierung) |
+| G22 | **Lexikographischer Tie-Break** | `objectives[0]` bricht Pareto-Neutralität bei Dedup | **geschlossen v1** — §5.1, §7; Dashboard-Label „Tie-Break-Präferenz“ |
+| G23 | **Manuelle Runden / Operator** | Vergessene `prior_workflow_run_id`, falsches `round_index`, Abbruch langer Läufe | **teilweise v1** — Archive-Fallback G12; `validate-space` + Workflow-Inputs dokumentiert §14.3; v1.1 Script „run until stop“ |
+| G24 | **`incomplete_round` TR-Drift** | Fehlende Shards → asymmetrische Verwerfung; Replay selten sinnvoll | **geschlossen v1** — `freeze_tr_on_incomplete` §8; Operator: Ursache §5.4 beheben, dann k+1 — **kein** Replay-Workflow |
+| G25 | **Shard Cold-Start** | Download/Entpacken frisst `job_overhead_s` | **teilweise v1** — §5.4 `job_overhead_s`; tune per Szenario; v1.1 Container-Image |
+| G26 | **Doppel-Suche Eval∧Pareo** | Eval-internes TPE/Grid plus Pareo-Suchraum | **teilweise v1** — §14.6: Pareo **erkennt kein** verstecktes TPE in der Blackbox; nur **deklarierte** Eval-Invokation im Szenario prüfen + Doku/Operator; keine Hard-Fail-Inferenz |
+
+Änderungen an G1–G17, G21–G24 gehören in `KONZEPT.md` und Szenario-Schema; G18–G20, G25–G26 steuern v1.1/v2-Prioritäten.
+
+### 14.7 Externe Einordnung, Workflows & gehärtete Entscheidungen
+
+Stand Recherche ca. 2024/2026 — dient der **Challenge**, nicht der Implementierungsvorgabe.
+
+#### Vergleich typischer Workflows (inkl. Infrastruktur)
+
+| Workflow | Parallelität | MO-Pareto | Eval bei euch | Zustand zwischen Schritten | CI / Cluster-Fit |
+|----------|--------------|-----------|---------------|------------------------------|------------------|
+| **Pareo (Modell B)** | GA-Matrix = Regionen | 2 KPI, kum. CSV, ε | Subprozess `sdostream-clust-eval` | Artifacts + `next_regions.json`, manuell `gh` | **Ziel:** GA ohne Secrets |
+| **Optuna** ([distributed](https://optuna.readthedocs.io/en/latest/tutorial/10_key_features/004_distributed.html)) | `n_jobs` / RDB / gRPC | MO-TPE, NSGA-II (Dist-Bugfix 2025) | Python-`objective()` | Study-Storage (Postgres…) | GA möglich, aber **DB + Driver** |
+| **Ax + BoTorch** ([Automating](https://ax.dev/docs/tutorials/automating/)) | `parallelism`, Scheduler | qNEHVI (noisy MO) | `IRunner`/`IMetric` | Ax DB / JSON | Closed Loop; **kein** natives GA-Runden-Modell |
+| **Ray Tune** + Optuna | Cluster workers | MO Study | Trainable | Ray storage | Always-on Cluster |
+| **DeepHyper** CBO/MPI | MPI/Ray evaluators | oft Skalarisierung pro Step | Subprocess möglich | `results.csv` | HPC; weniger echtes Pareto-Archiv |
+| **OpenBox** | Service / REST | MO + MF + constraints | Callback | Server-DB | Generalist |
+| **MO-ASHA** / Syne Tune | Async workers | Pareto auf Rungs | Trainable + Fidelity | Trial store | Braucht **Fidelity-Achse** (G18) |
+| **Nevergrad / pymoo** | `num_workers` | NSGA-II | User-Callback | selbst bauen | In-Process |
+
+**Pareo gewinnt**, wenn: **GitHub-Actions-artige** Wellen (Build einmal, viele Shards, Merge), Eval-Toolchain + Szenario **versioniert** am Merge, Rust-Subprozess **ohne** Python auf Workern, reproduzierbare CSV/Artifacts. **Pareo verliert**, wenn: minimale Evals bis zur PF auf einem Rechner/Cluster mit Study-DB, Multi-Fidelity, oder Sample-Efficiency mit qNEHVI/TPE ohne CI-Runden-Takt.
+
+#### Algorithmus-Landkarte (Trust Regions & MO)
+
+```text
+TuRBO (SO, TR) ──► MORBO (MO, TR + lokales GP + HV-basierte TR-Erfolge)
+       │                    │
+       │                    ├── NOSTRA (noisy/sparse, TR + Uncertainty)
+       │                    └── MORBES (Entropy-Regionen, 2024)
+       │
+       └── TuRBO-M / MOCOBO: M parallele TR (Coverage / multi-local)
+
+Pareo v1: merge-gesteuerte TR + GA-Runden, KEIN GP; Form nahe parallelem Multi-Start + Box-Control, nicht MORBO-Sample-Efficiency
+```
+
+#### Infrastruktur vs. Algorithmus (Lesart)
+
+| Frage | Antwort v1 |
+|-------|------------|
+| Ist Pareo „TuRBO für Clustering"? | **Nein** — Trust-Box-Metapher, aber **kein** sequentielles BO pro Region. |
+| Was ist das eigentliche Produkt? | **Orchestrierung + Vertrag + Artefakte** unter **GA-Constraints** (§10.0). |
+| Warum nicht Optuna auf GA-Matrix? | Study braucht **gemeinsame Storage** und Python-Objective; Shards wären entkoppelt ohne DB. |
+| Warum Runden manuell? | Entspricht **ephemeren** Runs; Operator-Kontrolle; kein Dauerprozess auf GH-hosted Runnern. |
+
+#### Konkrete Design-Checks (aus Challenge übernommen)
+
+| Thema | Risiko | v1-Mitigation im Konzept |
+|-------|--------|---------------------------|
+| Success §6.5 zu locker (Delta-Punkt OR Δ-HV) | Falsches `L`-Expand | **Expand-fähig** nur bei Δ-HV §6.5; `hv_success_eps`; große Shards |
+| Überlappende Boxen, kein Intra-Round-Lernen | Doppel-Evals ähnlicher Params | Dedup G9; Overlap im **Score**, nicht im Sampling |
+| `elapsed_s` als KPI + `time_budget_s` | Doppelsteuerung | §5.4 Punkt 4; Szenario-Wahl |
+| Kumulative Front multi-dataset | Fehlinterpretation | §14.5 explizit |
+| Relative HV-Stopp | Noise | G5 + G17; ε-Pareto-Menge §7.1 / §8.1 |
+| Manuelle Runden | Abbruch langer Läufe | §14.3, G23; v1.1 optional Script „run until stop“ |
+| GA Artifact-Limits | State verloren | G12 Archiv-Slot; Retention §10.2 |
+| HV-Indikatoren real-world | Ref-Punkt-Wahl verzerrt Vergleich | G21 intern konsistent; externe Papers: mehrere Indikatoren |
+
+#### Validierung (schließt G20)
+
+Vor produktivem Vertrauen in Merge/Score:
+
+1. **`mock_eval`:** analytische 2D-Pareto-Fläche (z. B. invertiertes ZDT1-Segment), bekannte optimale HV; Vergleich gegen globale Baselines (global Sobol/LHS + 2D-Filter, global NSGA-II/SMS-EMOA-Äquivalent) bei gleichem Eval-Budget.
+2. **Ablations** in `cargo test`: Score nur UCB+Volumen vs. voller Score; `fill_regions` true/false.
+3. **Latency:** Mock-Szenarien `eval_timing.profile=fast|slow` mit synthetischer `elapsed_s`.
+4. **Optional Eval-Rauchtest:** 2 Regionen, echtes ARFF, vergleich nur Artefakt-Vollständigkeit (kein Benchmark gegen Optuna in v1).
+
+#### v1.1 / v2 Prioritäten (G18–G20, G13)
+
+| Prio | Gap | Richtung |
+|------|-----|----------|
+| Hoch | G20 | Mock-Benchmark + Ablations in CI (Empfehlung vor erstem produktiven GA-Lauf, nicht blockierend) |
+| Mittel | G23 | Workflow-Wrapper / Checkliste `round_index` + `prior_workflow_run_id` |
+| Mittel | G19 | Shard-Modus `sampler: sobol \| nsga2` bei `trials_per_shard > threshold` |
+| Mittel | G17 | `epsilon_auto` aus Archiv-Varianz (optional) |
+| Mittel | G25 | Docker-/`eval-toolchain`-Image statt ZIP-Download |
+| Niedrig | G18 | Fidelity-Feld im Szenario (MO-ASHA-artig) |
+| Niedrig | G13 | Auto-Rollback nur mit explizitem Operator-Genehmigung |
+| Niedrig | G12 | Artefakt-Suche über API über mehrere Runs/Branches (Zusatz zu festem `scenario_slug`-Slot) |
+| Niedrig | G26 | Szenario-Schema `eval.invocation` + verbotene Flag-Liste in `validate-space` (kein Blackbox-Scan) |
+
+### 14.8 Zusammenfassung Infrastruktur-First
+
+1. **Design beginnt bei GA:** Matrix-Obergrenze, Artifact-Übergabe, Dispatch pro Runde — Algorithmus (Merge-only-Lernen, CSV-SSoT, Rust-Shard-Binary) folgt daraus.
+2. **Kein Wettbewerb mit Ax auf einem Laptop:** Pareo zielt auf **Run-übergreifende** Reproduzierbarkeit und **Sdo-Toolchain-Pinning**, nicht qNEHVI-Schritte pro Trial.
+3. **Lokales `out/`** ist Entwicklungs-Spiegel; Produktionsstory = **Szenario im Git + Artefakte zwischen Workflow-Runs** (§14.3).
+4. **Andere Plattformen** können Modell B nutzen, wenn dieselbe Triade gilt: parallele Worker, Merge-Schritt, Datei-Zustand — GA ist v1-Referenzimplementierung.
+
+### 14.3 v1-Default: Zustand & Ablauf (GitHub, vorläufig)
+
+**Lokal:** Arbeitsverzeichnis `out/` (oder `--out-dir`); `plan-round` / `run-shard` / `merge-round` lesen und schreiben dort. Runde k+1 startet mit demselben `out/`-Baum.
+
+**GitHub Actions (empfohlen für v1):**
+
+1. **Szenario** bleibt im Repo unter `ci/scenarios/<name>.json` (versioniert mit `space_version` im JSON).
+2. Pro Workflow-Run: Eingabe `scenario`, `round_index` (0, 1, …), optional `prior_workflow_run_id`, `archive_fallback` (Default **true**, §10.2). `scenario_slug` aus Szenario-JSON.
+3. **Runde 0 / k>0:** `plan-round` schreibt `round-<k>/plan.json` mit `n_regions` und Region-Specs. Matrix: **immer `max_regions` Jobs** (G7), `strategy.fail-fast: false`. Job `i`: `run-shard --shard-index=i`; wenn `i >= n_regions` → **No-Op** (Exit 0, `trials.csv` mit Header aber 0 Datenzeilen, dazu `shard_meta.json` mit `{"shard_index":i,"status":"noop","reason":"index>=n_regions"}`), Merge ignoriert No-Ops.
+4. Jeder Shard: Download `eval-toolchain-*` + `pareo-*` (§10.1, außer Mock), dann `pareo run-shard` → Artefakt `trials-round-<k>-shard-<i>.csv`.
+5. **Merge:** lädt Shard-CSVs + bei `k>0` Prior-State (§10.2: `pareo-state-round-<k-1>` oder `pareo-archive-<scenario_slug>`); `merge-round` schreibt `round-<k>/…`, aktualisiert `global/`; Upload **`pareo-state-round-<k>`** und **`pareo-archive-<scenario_slug>`** (v1-Pflicht).
+6. **Runde k+1:** manuell `gh workflow run …` mit gleichem `scenario`, `round_index=k+1`; `prior_workflow_run_id` **empfohlen**, sonst Archive-Fallback wenn `archive_fallback=true`.
+
+**Operator-Checkliste (G23):** `round_index` monoton und `== last_round_index + 1` (außer explizitem Recover-Pfad); `scenario_slug` unverändert; `prior_workflow_run_id` = letzter **Merge-grüner** Run; Szenario-`space_version`/`dataset_fingerprint` passen zum geladenen Archiv. **Harte Validierung im Merge:** Abweichungen führen zum Abbruch, nicht zur Warnung.
+
+**Nicht v1:** Automatisches Committen von `out/` auf einen Bot-Branch; `repository_dispatch`-Kette ohne manuellen `gh`-Schritt.
+
+```mermaid
+sequenceDiagram
+    participant Dev as Entwickler
+    participant GH as GitHub Actions
+    participant Sh as Shard Jobs
+    participant Mg as Merge Job
+    participant Art as Artefakte
+
+    Dev->>GH: workflow_dispatch scenario, round_index=0
+    GH->>GH: plan-round (Runde 0)
+    loop max_regions Slots
+        GH->>Sh: run-shard region i
+        Sh->>Art: trials-round-0-shard-i.csv
+    end
+    Sh-->>Mg: needs alle Shards
+    Mg->>Mg: merge-round k=0
+    Mg->>Art: pareo-state-round-0 global + next_regions.json
+    Dev->>GH: workflow_dispatch round_index=1, prior_run_id optional
+    GH->>Art: download state-round-0 oder pareo-archive-scenario_slug
+    GH->>Sh: run-shard aus next_regions.json
+    Sh->>Art: trials-round-1-shard-i.csv
+    Mg->>Mg: merge-round k=1
+    Mg->>Art: pareo-state-round-1
+```
+
+**Fall-back (G12):** Fehlt das State-Bundle, liefert **`pareo-archive-<scenario_slug>`** oder lokales **`global/archive.csv`** weiterhin Merge/Plan — ohne `next_regions.json` aus dem Bundle: `plan-round --recover-from-archive` (Regionen wie Kaltstart auf Archiv, FPS §6.1). **Warnung** in stdout + `merge_meta.json` (`recovered_state=true`, `recovered_from=archive`). Merge mit vollem State-Bundle: `recovered_from=state`. Ohne State **und** ohne Archiv: **Abbruch**.
+
+### 14.5 Dataset-Fingerprint & Lauf-Identität (G14)
+
+- **`dataset_fingerprint`:** stabiler String aus dem Szenario (z. B. normalisierter Pfad zu ARFF/Cut + optional `dataset_id`). Fließt in **`param_hash`** und jede `trials.csv`-Zeile.
+- **`run_id`:** UUID pro `workflow_dispatch` oder lokalem `pareo run`; alle Trials einer Runde teilen `run_id` + `round_index`.
+- Archiv-Merge **gleicher** `param_hash` nur sinnvoll bei gleichem `dataset_fingerprint` und `space_version`; `validate-space` warnt bei Szenario-Wechsel mit bestehendem `out/`.
+- **Kumulative Front über Datensätze:** Die kumulierte Pareto-Front mischt **implizit** verschiedene Datensätze, solange deren `param_hash` unterschiedlich ist (durch `dataset_fingerprint` getrennt). Die Front ist daher nicht mehr als „eine Front für ein Dataset" interpretierbar, sondern als über alle gelaufenen Datensätze hinweg. Pro-Dataset-Fronts erfordern separate `out/`-Bäume oder Szenarien (v2).
+
+### 14.6 Eval-Vertrag (v1)
+
+- **Ein Pareo-Trial** = genau **ein** Aufruf von `sdostream-clust-eval` (oder Mock) mit vollständig aufgelösten Parametern aus dem Szenario.
+- **Blackbox-Grenze (G26):** Pareo wertet nur **Exit-Code, Timeout und CSV** aus. Es kann **nicht** erkennen, ob das Eval-Binary intern TPE, Grid oder weitere Optimierungsschleifen fährt, solange es dieselbe Parametrisierung nach außen als „ein Lauf“ verkauft. **Semantik „ein Trial = eine Parametrisierung“** ist eine **Betriebsvereinbarung** zwischen Operator, Szenario und Eval-Produkt — nicht etwas, das der Orchestrator beweisen kann.
+- **Was Pareo trotzdem prüfen kann (v1):** Nur das, was im Szenario **explizit** für den Subprozess steht — z. B. `eval.binary`, Argument-Template (`eval.args` / feste CLI-Flags), die **keine** Eval-eigene Suchmodi aktivieren, die den Pareo-`search`-Raum duplizieren (z. B. kein `--search tpe` o. Ä. im Pareo-Template, falls das Eval so geschaltet wird). `validate-space`: **Fehler**, wenn das Szenario verbotene Tokens/Modi in `eval.args` enthält; **kein** Fehler allein wegen „Verdacht“ im Binary.
+- **Operator / Eval-Produkt:** Für Pareo-Läufe das Eval im dokumentierten **Ein-Schuss-Modus** nutzen (eine Config, `--n-repeats` für Seeds, **ohne** interne HPO über den Pareo-Suchraum). Abweichung verfälscht Budget und Front — liegt außerhalb der Pareo-Garantien.
+- Pareo liest **zwei** Spalten aus der vereinbarten CSV-Zeile (nach Seed-Aggregation); `--metric` am Eval ist für diesen Modus irrelevant oder auf einen Dummy-Wert gesetzt — im Szenario festlegen.
+- **Zielspalten-Validierung (`validate-space`):** beide `objectives` existieren in der Eval-CSV, sind verschieden, haben `sense ∈ {min, max}` und liefern numerische Werte. Fehlende oder nicht-numerische Zielspalte → `validate-space`-Fehler vor dem ersten Shard.
+- **Nicht-auswertbare KPI-Werte:** NaN, Inf oder fehlende Zielwerte bei Exit 0 → `status=invalid_metric` (kein Pareto/HV-Eintrag), Grund in `error_reason`. Kein Ersatzwert, kein stilles Ignorieren.
+- **`eval.repeat_rows`-Mismatch:** Szenario deklariert `per_seed` oder `aggregated` (§5.2). Liefert das Eval-CSV pro Seed mehrere Zeilen bei `aggregated`, oder genau eine Zeile bei `per_seed` mit mehreren erwarteten Seeds → `validate-space`-Warnung; Shard behandelt es als `eval_error` (Schema-Mismatch), nicht als stiller Erfolg.
+- Exit-Code ≠ 0 → `eval_error`.
+- Subprozess überschreitet `eval_timing.trial_timeout_s` (oder CLI-Äquivalent) → `timeout` (kein Pareto-Eintrag).
+- GA-Job-Limit ohne Pareo-internes Abfangen → laufender Trial kann `timeout` werden; geplanter Shard-Umfang soll `shard_wall_budget_s` einhalten (§5.4), damit der Job **vor** dem Workflow-Limit regulär endet.
+- Optional v1.1: Eval schreibt Metadatum `eval_mode=single_shot` in CSV — Pareo kann `eval_error` setzen bei Abweichung (**Kooperation**, nicht Blackbox-Inferenz).
+
+---
+
+## 15. Erste Meilensteine
+
+- [x] Repo `pareo` anlegen
+- [x] `KONZEPT.md` + `AGENTS.md` schreiben / verfeinern
+- [ ] Rust-Grundgerüst: `Cargo.toml`, CLI-Subcommands, Config/Szenario-JSON
+- [ ] `space.rs`: SearchSpec, **log₂**-Default, `log_base`, Validator, Hash
+- [ ] `region_geom.rs`: FPS, Trust-Box, Projektion
+- [ ] `moo.rs`: 2D-Pareto-Filter
+- [ ] `mock_eval.rs` + Kern-Tests ohne SDOstream
+- [ ] `eval_client.rs`: Subprozess, CSV-Parsing
+- [ ] `orchestrator.rs`: Merge, kumulative Front, `next_regions.json`
+- [ ] `stop.rs`: Stopp-Policies
+- [ ] Lokaler Mock-End-to-End (`plan/run/merge` ohne GA) als Gate vor GA-Workflow
+- [ ] Optional Eval-Rauchtest
+- [ ] GitHub-Actions-Workflow + Szenario-Beispiel (§10.1 Toolchain, §10.2 State + `pareo-archive-<scenario_slug>`, §14.3)
+- [ ] Mock-Benchmark + Score-Ablations + `moo` ε-Tests (G17, G20 nicht-blockierend, §14.7)
+- [ ] Dashboard-Erweiterung in `sdo-eval` (später, separates Repo-Thema)

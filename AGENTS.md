@@ -4,66 +4,79 @@ Kurzer Kontext für Agenten und Beiträge in diesem Ordner.
 
 ## Was das Tool tut
 
-`pareo` ist ein eigenständiges Rust-Tool (eigenes Repo, wie `mtree`), das das bestehende Eval-CLI `sdostream-clust-eval` (`sdo-eval`) als Blackbox-Subprozess aufruft und eine mehrstufige, regionsbasierte Pareto-Suche über den SDOstreamclust-Hyperparameter-Suchraum fährt.
+`pareo` ist ein eigenständiges Rust-Tool (eigenes Repo, wie `mtree`), das ein Eval-CLI (primär `sdostream-clust-eval` aus `sdo-eval`) als **Blackbox-Subprozess** aufruft und eine mehrstufige, **regionsbasierte Pareto-Suche** fährt.
 
-Zwei Ziele gleichzeitig:
-- Qualität maximieren (Name kommt von außen, z. B. `ami`, `h_ami`; nur Richtung min/max ist relevant)
-- `target_sampling_rate` minimieren
+- Genau **zwei KPIs** gleichzeitig; Namen und `min`/`max` kommen von außen. Der Kern ist **nicht** an `target_sampling_rate`, `ami` o. Ä. gebunden.
+- KPI-Werte kommen aus der **Eval-CSV** (nach Seed-Aggregation). v1: keine `derived`-Sonderfälle im Core.
+- Ergebnis: **kumulative** Pareto-Front + Round-Delta; keine Skalarwertung.
 
-Ergebnis: eine Pareto-Front nicht-dominierter Punkte, keine einzelne Skalarwertung.
+Ausführlich: `KONZEPT.md` (Gaps **§14.2** inkl. G21–G26; Challenge **§14.7**; Infrastruktur **§10.0 / §14.8**; Archive **§10.2 / G12**; ε **§7.1 / G17**; Latenz **§5.4 / G16**; GA-Build **§10.1 / G15**).
 
 ## Struktur (geplant)
 
 ```
 pareo/
-├── Cargo.toml
-├── KONZEPT.md      # Dieses Konzept
-├── AGENTS.md       # Diese Datei
+├── KONZEPT.md
+├── AGENTS.md
 ├── src/
 │   ├── main.rs
-│   ├── space.rs    # Suchraum: 8–15 Parameter, Ranges, Log-Scale, Clamping
-│   ├── balls.rs    # Farthest Point Sampling, Ball-Zentren, Voronoi
-│   ├── region.rs   # Region-Statistik, UCB-Score, Auswahl nächste Runde
-│   ├── moo.rs      # Lokaler Pareto-Kern
-│   ├── trial.rs    # Trial: params, metrics, status
-│   ├── eval_client.rs  # Subprozess-Aufruf sdostream-clust-eval, CSV-Parse
-│   ├── orchestrator.rs # Runden-Logik, Merge
-│   └── config.rs   # n_balls, trials_per_shard, alpha, beta, …
+│   ├── space.rs          # SearchSpec, log₂ (Default), optional log₁₀, Validator, Hash
+│   ├── region_geom.rs    # Trust-Region (Hyperbox), FPS, Projektion
+│   ├── region.rs         # Score, Stammbaum, next_regions
+│   ├── moo.rs            # 2D-Pareto
+│   ├── trial.rs
+│   ├── eval_client.rs    # Subprozess + Trait EvalBackend
+│   ├── mock_eval.rs      # Tests ohne SDOstream
+│   ├── stop.rs
+│   ├── orchestrator.rs
+│   └── config.rs
+├── ci/scenarios/         # später, analog sdo-eval
 ├── trials/
-└── out/
+└── out/                  # global/archive, round-<k>/…
 ```
 
 ## Wichtige Entscheidungen
 
 | Entscheidung | Begründung |
 |--------------|------------|
-| Eigenständiges Repo | Separate Versionierung, CI, keine Abhängigkeit vom `sdo-eval` Release-Zyklus |
-| Rust | Performanz, Typsicherheit, Ökosystem des Projekts |
-| Subprozess statt Lib-Link | Entkoppelt, einfacher Fehler-Isolation, kein direktes Linken gegen `../sdo` |
-| Modell B (Shards = Regionen, mehrere Runden) | Teure Einzelläufe, Parallelisierung über GitHub-Actions-Jobs nicht über Kerne |
-| Ziele von außen (min/max bekannt, Name egal) | Methode ist metrik-agnostisch, nur Richtung ist relevant |
-| Aggregator von Maske/CLI vorgegeben | Mehrere Seeds pro Trial werden vor Pareto-Prüfung aggregiert |
+| Eigenständiges Repo | CI, Versionierung, unabhängig von `sdo-eval`-Releases |
+| Rust, direkt | Kein Python-Prototyp für den Orchestrator |
+| Subprozess | Kein Link gegen `sdo` / `mtree` |
+| Modell B | Shards = Regionen, teure Evals, **GitHub Actions**-Matrix (§10.0); Zustand = Artifacts + CSV |
+| Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, manuelles `gh` pro Runde (G23) |
+| Merge-gesteuerte TR | §6.5 — keine GP/BO pro Trial; Literaturanker TuRBO/MORBO nur Geometrie |
+| Trust Regions (Box) | Überlappung ok; kein Zwang zu Kugeln/Voronoi |
+| `max_regions` | Cap paralleler Jobs; `n_regions` pro Runde variabel |
+| Log-diskret **log₂** | Default; `log_base: 10` pro Parameter optional |
+| Jeder Param **fixed oder search** | Generischer Suchraum wie Dashboard `spec-row` |
+| Aggregator aus Palette | Wie `sdo-eval` (`penalized-median`, `mean-std`, …) |
+| Merge → `next_regions.json` | Single Source of Truth für Folgerunde |
+| Hash-Dedup | Bester KPI-Vektor gewinnt; bei Inkomparabilität deterministisches Tie-Breaking (primäres Ziel, dann sekundäres, dann älterer `run_id`) |
+| `status=timeout` | Kein Eintrag in der Pareto-Front; zählt **nicht** als `n_trials` für UCB und erhöht `fail_streak` bei Timeout-only-Runden |
+| `eval_timing` im Szenario | Anwender wählt Latenzprofil (fast ~1 s vs. slow 60 s+ Trials); steuert `trials_per_shard`, Trial- und Shard-Timeouts (§5.4) |
+| `scenario_slug` + `pareo-archive-*` | GA-Fallback ohne State-Bundle (G12, §10.2) |
+| `pareto.epsilon` | ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1) |
+| `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
+| Eval Blackbox (G26) | Pareo prüft nur **deklarierte** Eval-Args im Szenario — kein Erkennen internen TPE |
 
 ## Wie testen
 
-- **Lokal:** `cargo test` für Rust-internen Kern (Ball-Geometrie, Pareto-Filter, Region-Score) ohne Eval-CLI. Ein Rauchtest mit 1–3 Bällen und wenigen Trials pro Ball auf kleinem synthetischem Datensatz.
-- **CI:** GitHub-Workflow fährt eine reduzierte Runde (z. B. 2 Bälle, je 5 Trials) auf synthetischem Fixture. Ein zweiter, manuell auslösbarer Workflow fährt eine echte Runde auf echtem ARFF.
-- Artefakte (`pareto_front.csv`, `regions.csv`) als CI-Artifacts hochladen.
+- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score. **Keine** SDOstream-Abhängigkeit in Unit/Integration-Tests.
+- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials.
+- **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
-## Surfaces, die später synchron gehalten werden müssen
+## Surfaces synchron halten
 
-Wenn sich das Konzept ändert, prüfen:
-- CLI-Flags (`--n-balls`, `--trials-per-shard`, `--alpha`, `--beta`, Ziele, Aggregator)
-- CSV-Spalten in `out/` (`pareto_front_round-<k>.csv`, `regions_round-<k>.csv`, `shard-*.csv`)
-- GitHub-Actions-Workflows (Shard-Verteilung, Merge-Job, Runden-Trigger)
-- Dashboard-Maske (Ziel-Auswahl, Aggregator-Auswahl)
+- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, Aggregator, Stopp-Liste)
+- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`
+- GA-Workflow + Szenario unter `ci/scenarios/`
+- Dashboard (`sdo-eval`): KPI-Auswahl, Aggregator, copy-paste `gh workflow run …` ohne Secrets
 
 ## Nicht in diesem Repo
 
-- Änderungen am `sdo-eval` CLI (nur Subprozess-Aufruf, keine Anpassung nötig)
-- Änderungen am `sdo` Library-Code
+- Änderungen am Eval-CLI oder `sdo`-Library (nur Aufruf + Parse-Vertrag)
 - Änderungen an `mtree`
 
-## Offene Themen (aus KONZEPT.md)
+## Referenz
 
-Siehe Abschnitt 10 in `KONZEPT.md`: Ziele-Standard, Anzahl Bälle, Trials pro Shard, Region-Score, Subprozess-Parsing, Runden-Trigger, Python-Prototyp vs. direkt Rust.
+Getroffene Punkte, Gaps und externe Einordnung: `KONZEPT.md` §0–§14 (§10.0, §14.2, §14.7, §14.8). Links/Literatur: `REFERENZEN.md`.
