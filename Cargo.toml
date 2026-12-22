@@ -1,0 +1,29 @@
+[package]
+name = "pareo"
+version = "0.1.0"
+edition = "2021"
+description = "Region-based 2-objective Pareto search over a black-box eval CLI"
+publish = false
+license = "UNLICENSED"
+
+[lib]
+name = "pareo"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pareo"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+rand = "0.8"
+rand_chacha = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"

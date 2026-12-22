@@ -1,0 +1,206 @@
+name: pareo-mock
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Szenario unter ci/scenarios
+        required: true
+        default: mock_smoke.json
+      round_index:
+        description: Rundenindex
+        required: true
+        default: "0"
+      prior_workflow_run_id:
+        description: Vorheriger Merge-Run (optional)
+        required: false
+        default: ""
+      archive_fallback:
+        description: Archiv-Fallback wenn prior_workflow_run_id fehlt
+        required: false
+        default: "true"
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pareo-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MOCK_EVAL: "1"
+
+jobs:
+  build-pareo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: target/release/pareo
+          retention-days: 14
+
+  plan:
+    needs: build-pareo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      n_regions: ${{ steps.plan.outputs.n_regions }}
+      scenario_slug: ${{ steps.plan.outputs.scenario_slug }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: bin
+      - name: Restore prior state
+        if: github.event_name == 'workflow_dispatch' && inputs.round_index != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.prior_workflow_run_id }}
+          FALLBACK: ${{ inputs.archive_fallback }}
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo
+          slug=$(python3 -c "import json; print(json.load(open('ci/scenarios/${SCENARIO}')).get('scenario_slug') or '${SCENARIO}'.replace('.json',''))")
+          echo "scenario_slug=$slug" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          if [[ -n "${PRIOR}" ]]; then
+            gh run download "$PRIOR" -n "pareo-state-round-$(( ${{ inputs.round_index }} - 1 ))" -D out
+          elif [[ "${FALLBACK}" == "true" ]]; then
+            run_id=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+              --jq --arg name "pareo-archive-${slug}" \
+              '[.artifacts[] | select(.name==$name and .expired==false)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            if [[ -z "$run_id" ]]; then
+              echo "Kein State und kein Archiv — Abbruch"
+              exit 1
+            fi
+            gh run download "$run_id" -n "pareo-archive-${slug}" -D out/global
+          else
+            echo "prior_workflow_run_id fehlt und archive_fallback=false"
+            exit 1
+          fi
+      - name: Plan round
+        id: plan
+        env:
+          SCENARIO: ${{ github.event_name == 'workflow_dispatch' && inputs.scenario || 'mock_smoke.json' }}
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo
+          mkdir -p out
+          extra=()
+          if [[ "${ROUND}" != "0" && ! -f "out/round-$((ROUND-1))/next_regions.json" ]]; then
+            extra+=(--recover-from-archive)
+          fi
+          bin/pareo validate-space --scenario "ci/scenarios/${SCENARIO}" --mock-eval
+          bin/pareo plan-round --scenario "ci/scenarios/${SCENARIO}" --out-dir out --round-index "${ROUND}" --mock-eval "${extra[@]}"
+          n=$(python3 -c "import json; print(json.load(open('out/round-${ROUND}/plan.json'))['n_regions'])")
+          slug=$(python3 -c "import json; print(json.load(open('ci/scenarios/${SCENARIO}')).get('scenario_slug') or '${SCENARIO}'.replace('.json',''))")
+          echo "n_regions=$n" >> "$GITHUB_OUTPUT"
+          echo "scenario_slug=$slug" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-plan-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          path: out
+          retention-days: 14
+
+  shard:
+    needs: [build-pareo, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_index: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-plan-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          path: out
+      - name: Run shard
+        env:
+          SCENARIO: ${{ github.event_name == 'workflow_dispatch' && inputs.scenario || 'mock_smoke.json' }}
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo
+          bin/pareo run-shard --scenario "ci/scenarios/${SCENARIO}" --out-dir out \
+            --round-index "${ROUND}" --shard-index "${{ matrix.shard_index }}" --mock-eval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trials-round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}-shard-${{ matrix.shard_index }}
+          path: out/round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}/shard-${{ matrix.shard_index }}
+          retention-days: 14
+
+  merge:
+    needs: [build-pareo, plan, shard]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-plan-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          path: out
+      - name: Download shard trials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          for i in 0 1; do
+            mkdir -p "out/round-${ROUND}/shard-${i}"
+            gh run download "${{ github.run_id }}" \
+              -n "trials-round-${ROUND}-shard-${i}" \
+              -D "out/round-${ROUND}/shard-${i}" || true
+          done
+      - name: Merge
+        env:
+          SCENARIO: ${{ github.event_name == 'workflow_dispatch' && inputs.scenario || 'mock_smoke.json' }}
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo
+          bin/pareo merge-round --scenario "ci/scenarios/${SCENARIO}" --out-dir out --round-index "${ROUND}" --mock-eval
+          python3 - <<'PY'
+          import json, os
+          rnd = os.environ["ROUND"]
+          meta = json.load(open(f"out/round-{rnd}/merge_meta.json"))
+          print("stop_recommended=", meta["stop_recommended"])
+          print("stop_reasons=", meta.get("stop_reasons"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-state-round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          path: |
+            out/global
+            out/round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-archive-${{ needs.plan.outputs.scenario_slug }}
+          path: |
+            out/global/archive.csv
+            out/global/archive_meta.json
+          retention-days: 90

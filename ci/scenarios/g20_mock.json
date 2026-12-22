@@ -1,0 +1,55 @@
+{
+  "scenario_slug": "g20_mock",
+  "space_version": "1",
+  "scenario_seed": 1,
+  "objectives": [
+    { "name": "f1", "sense": "min" },
+    { "name": "f2", "sense": "min" }
+  ],
+  "pareto": {
+    "epsilon": [0.0, 0.0],
+    "hv_scale": "running"
+  },
+  "space": {
+    "specs": [
+      { "name": "x0", "role": "search", "mode": "range", "lo": 0.0, "hi": 1.0 },
+      { "name": "x1", "role": "search", "mode": "range", "lo": 0.0, "hi": 1.0 },
+      { "name": "x2", "role": "search", "mode": "range", "lo": 0.0, "hi": 1.0 }
+    ]
+  },
+  "eval": {
+    "csv": "summary.csv",
+    "csv_columns": ["f1", "f2"],
+    "repeat_rows": "aggregated"
+  },
+  "repeat_aggregation": {
+    "source": "eval",
+    "repeat_agg": "identity"
+  },
+  "eval_timing": {
+    "profile": "fast",
+    "runner_class": "hosted",
+    "expected_trial_elapsed_s": 0.01,
+    "trial_elapsed_upper_s": 1.0,
+    "trial_timeout_s": 5.0,
+    "shard_wall_budget_s": 600,
+    "job_overhead_s": 60,
+    "trials_per_shard": 8,
+    "trials_per_shard_mode": "fixed"
+  },
+  "max_regions": 2,
+  "trials_per_shard": 8,
+  "explore_fraction": 0.5,
+  "score": {
+    "w_hv": 1.0,
+    "w_ucb": 0.4,
+    "w_cover": 0.3
+  },
+  "region": {
+    "tau_fail": 2,
+    "l_init": 0.8
+  },
+  "stop": {
+    "max_rounds": 4
+  }
+}

@@ -51,6 +51,7 @@ Pareo v1: kein Rung-Scheduler (G18); `--n-repeats` pro Trial ≠ Fidelity-Hyperb
 
 | Thema | Referenz |
 |--------|-----------|
+| Additive ε-Dominanz / ε-Archiv | Laumanns, Thiele, Deb, Zitzler, EMO 2001 / Evol. Comput. 2002 — [PDF](https://www.sop.tik.ee.ethz.ch/publicationListFiles/ltdz2002a.pdf) |
 | SMS-EMOA (2–3 Ziele, HV-Selection) | Beume et al., EJOR 2007 — [PDF-Mirror](https://img.atwiki.jp/emowiki/attach/13/20/SMS-EMOA_EJOR.pdf) |
 | Repeated ε-Sampling (many-objective) | IEEE CEC 2024 — [DOI 10.1109/CEC60901.2024.10612127](https://doi.org/10.1109/cec60901.2024.10612127) |
 | Indikator-Zuverlässigkeit (HV, IGD, …) | CityU 2024 — [Publication page](https://scholars.cityu.edu.hk/en/publications/reliability-of-indicator-based-comparison-results-of-evolutionary/) |

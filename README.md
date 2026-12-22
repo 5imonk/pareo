@@ -2,7 +2,7 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** Konzept; Rust-Implementierung folgt.
+**Status:** v1 Mock lauffähig.
 
 ## Kurz
 
@@ -17,20 +17,31 @@ Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-E
 | [KONZEPT.md](KONZEPT.md) | Vollständige Spezifikation |
 | [AGENTS.md](AGENTS.md) | Kurz-Kontext für Beiträge / Agenten |
 | [REFERENZEN.md](REFERENZEN.md) | Literatur, Software, Links |
+| [trials/G20.md](trials/G20.md) | G20-Gate vor dem ersten produktiven Eval-GA |
 
-## Geplant (v1)
+## CLI
 
 ```text
-pareo plan-round | run-shard | merge-round | validate-space
+pareo validate-space --scenario ci/scenarios/mock_smoke.json --mock-eval
+pareo plan-round    --scenario … --out-dir out --round-index 0 --mock-eval
+pareo run-shard     --scenario … --out-dir out --round-index 0 --shard-index 0 --mock-eval
+pareo merge-round   --scenario … --out-dir out --round-index 0 --mock-eval
+pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 ```
 
-Lokal: Arbeitsbaum `out/`; CI: Workflow `build` → Matrix-`shard` → `merge` (siehe KONZEPT §10).
+`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik.
 
-## Testen (geplant)
+## Testen
 
 ```bash
 cargo test   # MockEvalBackend, ohne SDOstream
 ```
+
+CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout.
+
+G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und schreibt `trials/g20_mock.json`. Ein echter Eval-GA gilt erst nach diesem Gate als produktiv.
+
+Optionaler Eval-Rauchtest nur lokal, mit gebautem `sdostream-clust-eval` und kleinem ARFF.
 
 ## Lizenz
 

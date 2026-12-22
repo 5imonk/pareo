@@ -45,29 +45,30 @@ pareo/
 | Modell B | Shards = Regionen, teure Evals, **GitHub Actions**-Matrix (§10.0); Zustand = Artifacts + CSV |
 | Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, manuelles `gh` pro Runde (G23) |
 | Merge-gesteuerte TR | §6.5 — keine GP/BO pro Trial; Literaturanker TuRBO/MORBO nur Geometrie |
-| Trust Regions (Box) | Überlappung ok; kein Zwang zu Kugeln/Voronoi |
+| Trust Regions (Box) | `L` = TuRBO-Kantenlänge, Box `center ± L/2`; Überlappung ok; η nur FPS-Zentren |
+| `lineage_id` | Stabil bei Refine; UCB und `n_trials_ok` zählen über die Lineage (§6.4) |
 | `max_regions` | Cap paralleler Jobs; `n_regions` pro Runde variabel |
 | Log-diskret **log₂** | Default; `log_base: 10` pro Parameter optional |
 | Jeder Param **fixed oder search** | Generischer Suchraum wie Dashboard `spec-row` |
-| Aggregator aus Palette | Wie `sdo-eval` (`penalized-median`, `mean-std`, …) |
+| Aggregator aus Palette | Wie `sdo-eval` (`penalized-median`, `mean-std`, …); in Pareo **sense-aware** (§5.2). `source=eval` + `sense: min` → `validate-space`-Warnung |
 | Merge → `next_regions.json` | Single Source of Truth für Folgerunde |
-| Hash-Dedup | Bester KPI-Vektor gewinnt; bei Inkomparabilität deterministisches Tie-Breaking (primäres Ziel, dann sekundäres, dann älterer `run_id`) |
+| Hash-Dedup | Shard gegen Archiv + eigene Hashes; Same-Round erst im Merge. Bester KPI-Vektor gewinnt (Laumanns-ε, §7.1); bei Inkomparabilität oder gegenseitiger ε-Dominanz deterministisches Tie-Breaking |
 | `status=timeout` | Kein Eintrag in der Pareto-Front; zählt **nicht** als `n_trials` für UCB und erhöht `fail_streak` bei Timeout-only-Runden |
-| `eval_timing` im Szenario | Anwender wählt Latenzprofil (fast ~1 s vs. slow 60 s+ Trials); steuert `trials_per_shard`, Trial- und Shard-Timeouts (§5.4) |
-| `scenario_slug` + `pareo-archive-*` | GA-Fallback ohne State-Bundle (G12, §10.2) |
-| `pareto.epsilon` | ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1) |
+| `eval_timing` im Szenario | Latenzprofil fast/slow; `runner_class` hosted (Shard unter 6 h) vs. self_hosted (Slow 6–24 h); steuert Trials und Timeouts (§5.4) |
+| `scenario_slug` + `pareo-archive-*` | GA-Fallback ohne State-Bundle; Workflow sucht das Archiv (`actions: read`); Merge setzt `stop_recommended` (G12/G23, §10.2) |
+| `pareto.epsilon` | Laumanns additive ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1); gegenseitige ε-Dominanz → ein Repräsentant |
 | `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
 | Eval Blackbox (G26) | Pareo prüft nur **deklarierte** Eval-Args im Szenario — kein Erkennen internen TPE |
 
 ## Wie testen
 
 - **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score. **Keine** SDOstream-Abhängigkeit in Unit/Integration-Tests.
-- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials.
+- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7).
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten
 
-- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, Aggregator, Stopp-Liste)
+- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
 - CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`
 - GA-Workflow + Szenario unter `ci/scenarios/`
 - Dashboard (`sdo-eval`): KPI-Auswahl, Aggregator, copy-paste `gh workflow run …` ohne Secrets
