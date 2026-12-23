@@ -47,6 +47,12 @@ gh workflow run pareo-round.yml --ref <branch> -f scenario=eval_smoke_ci.json -f
 
 Der Workflow baut `sdostream-clust-eval` einmal (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`), checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 
+Fertige Runs kommen mit `scripts/pull_ci.sh <run-id>` nach `out/remote/<run-id>/`. Optional zweites Argument: Rundenindex, Default `0`. Dort liegen `global/pareto_front_latest.csv`, `global/archive.csv` und `round-<k>/merge_meta.json`.
+
+```bash
+scripts/pull_ci.sh 51356691665
+```
+
 G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und schreibt `trials/g20_mock.json`. Ein echter Eval-GA gilt erst nach diesem Gate als produktiv.
 
 ## Lokaler Eval-Rauchtest
