@@ -1,0 +1,311 @@
+name: pareo-round
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Szenario unter ci/scenarios
+        required: true
+        default: eval_smoke_ci.json
+      round_index:
+        description: Rundenindex
+        required: true
+        default: "0"
+      prior_workflow_run_id:
+        description: Vorheriger Merge-Run (optional)
+        required: false
+        default: ""
+      archive_fallback:
+        description: Archiv-Fallback wenn prior_workflow_run_id fehlt
+        required: false
+        default: "true"
+      sdo_eval_ref:
+        description: Ref von 5imonk/sdo fuer sdo-eval
+        required: false
+        default: eval/standalone
+      sdo_ref:
+        description: Ref der sdo-Library
+        required: false
+        default: main
+      mtree_ref:
+        description: Ref von 5imonk/mtree
+        required: false
+        default: main
+      data_ref:
+        description: Ref von 5imonk/sdo-data
+        required: false
+        default: main
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pareo-${{ inputs.scenario }}
+  cancel-in-progress: false
+
+jobs:
+  build-eval-toolchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      cache_key: ${{ steps.meta.outputs.cache_key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/sdo
+          ref: ${{ inputs.sdo_eval_ref }}
+          path: sdo-eval
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/sdo
+          ref: ${{ inputs.sdo_ref }}
+          path: sdo
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/mtree
+          ref: ${{ inputs.mtree_ref }}
+          path: mtree
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build eval binary
+        working-directory: sdo-eval
+        run: cargo build --release
+      - name: Toolchain metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          sdo_eval_sha=$(git -C sdo-eval rev-parse HEAD)
+          sdo_sha=$(git -C sdo rev-parse HEAD)
+          mtree_sha=$(git -C mtree rev-parse HEAD)
+          cache_key=$(printf '%s' "${sdo_eval_sha}:${sdo_sha}:${mtree_sha}" | sha256sum | cut -c1-16)
+          mkdir -p dist
+          cp sdo-eval/target/release/sdostream-clust-eval dist/
+          chmod +x dist/sdostream-clust-eval
+          cat > dist/eval_meta.json <<EOF
+          {
+            "sdo_eval_sha": "${sdo_eval_sha}",
+            "sdo_sha": "${sdo_sha}",
+            "mtree_sha": "${mtree_sha}",
+            "cache_key": "${cache_key}"
+          }
+          EOF
+          echo "cache_key=${cache_key}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-toolchain-${{ steps.meta.outputs.cache_key }}
+          path: dist
+          retention-days: 14
+
+  build-pareo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: target/release/pareo
+          retention-days: 14
+
+  plan:
+    needs: [build-eval-toolchain, build-pareo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      n_regions: ${{ steps.plan.outputs.n_regions }}
+      scenario_slug: ${{ steps.plan.outputs.scenario_slug }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: bin
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/sdo-data
+          ref: ${{ inputs.data_ref }}
+          path: data
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - name: Restore prior state
+        if: inputs.round_index != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.prior_workflow_run_id }}
+          FALLBACK: ${{ inputs.archive_fallback }}
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          slug=$(python3 -c "import json; print(json.load(open('ci/scenarios/${SCENARIO}')).get('scenario_slug') or '${SCENARIO}'.replace('.json',''))")
+          mkdir -p out
+          if [[ -n "${PRIOR}" ]]; then
+            gh run download "$PRIOR" -n "pareo-state-round-$(( ${{ inputs.round_index }} - 1 ))" -D out
+          elif [[ "${FALLBACK}" == "true" ]]; then
+            run_id=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+              --jq --arg name "pareo-archive-${slug}" \
+              '[.artifacts[] | select(.name==$name and .expired==false)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            if [[ -z "$run_id" ]]; then
+              echo "Kein State und kein Archiv — Abbruch"
+              exit 1
+            fi
+            gh run download "$run_id" -n "pareo-archive-${slug}" -D out/global
+          else
+            echo "prior_workflow_run_id fehlt und archive_fallback=false"
+            exit 1
+          fi
+      - name: Plan round
+        id: plan
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          ROUND: ${{ inputs.round_index }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo
+          mkdir -p out
+          data_sha=$(git -C data rev-parse HEAD)
+          python3 scripts/ci_prepare_eval_scenario.py \
+            "ci/scenarios/${SCENARIO}" \
+            /tmp/pareo-scenario.json \
+            "${GITHUB_WORKSPACE}/eval-toolchain/sdostream-clust-eval" \
+            "${GITHUB_WORKSPACE}/data" \
+            "${data_sha}"
+          extra=()
+          if [[ "${ROUND}" != "0" && ! -f "out/round-$((ROUND-1))/next_regions.json" ]]; then
+            extra+=(--recover-from-archive)
+          fi
+          bin/pareo validate-space --scenario /tmp/pareo-scenario.json
+          bin/pareo plan-round --scenario /tmp/pareo-scenario.json --out-dir out --round-index "${ROUND}" "${extra[@]}"
+          n=$(python3 -c "import json; print(json.load(open('out/round-${ROUND}/plan.json'))['n_regions'])")
+          slug=$(python3 -c "import json; print(json.load(open('/tmp/pareo-scenario.json')).get('scenario_slug') or '${SCENARIO}'.replace('.json',''))")
+          echo "n_regions=$n" >> "$GITHUB_OUTPUT"
+          echo "scenario_slug=$slug" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-plan-${{ inputs.round_index }}
+          path: out
+          retention-days: 14
+
+  shard:
+    needs: [build-eval-toolchain, build-pareo, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_index: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: eval-toolchain-${{ needs.build-eval-toolchain.outputs.cache_key }}
+          path: eval-toolchain
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-plan-${{ inputs.round_index }}
+          path: out
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/sdo-data
+          ref: ${{ inputs.data_ref }}
+          path: data
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - name: Run shard
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          ROUND: ${{ inputs.round_index }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo eval-toolchain/sdostream-clust-eval
+          data_sha=$(git -C data rev-parse HEAD)
+          python3 scripts/ci_prepare_eval_scenario.py \
+            "ci/scenarios/${SCENARIO}" \
+            /tmp/pareo-scenario.json \
+            "${GITHUB_WORKSPACE}/eval-toolchain/sdostream-clust-eval" \
+            "${GITHUB_WORKSPACE}/data" \
+            "${data_sha}"
+          bin/pareo run-shard --scenario /tmp/pareo-scenario.json --out-dir out \
+            --round-index "${ROUND}" --shard-index "${{ matrix.shard_index }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trials-round-${{ inputs.round_index }}-shard-${{ matrix.shard_index }}
+          path: out/round-${{ inputs.round_index }}/shard-${{ matrix.shard_index }}
+          retention-days: 14
+
+  merge:
+    needs: [build-eval-toolchain, build-pareo, plan, shard]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-${{ github.sha }}
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: pareo-plan-${{ inputs.round_index }}
+          path: out
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/sdo-data
+          ref: ${{ inputs.data_ref }}
+          path: data
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - name: Download shard trials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND: ${{ inputs.round_index }}
+        run: |
+          set -euo pipefail
+          for i in 0 1; do
+            mkdir -p "out/round-${ROUND}/shard-${i}"
+            gh run download "${{ github.run_id }}" \
+              -n "trials-round-${ROUND}-shard-${i}" \
+              -D "out/round-${ROUND}/shard-${i}" || true
+          done
+      - name: Merge
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          ROUND: ${{ inputs.round_index }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/pareo
+          data_sha=$(git -C data rev-parse HEAD)
+          python3 scripts/ci_prepare_eval_scenario.py \
+            "ci/scenarios/${SCENARIO}" \
+            /tmp/pareo-scenario.json \
+            "${GITHUB_WORKSPACE}/eval-toolchain/sdostream-clust-eval" \
+            "${GITHUB_WORKSPACE}/data" \
+            "${data_sha}"
+          bin/pareo merge-round --scenario /tmp/pareo-scenario.json --out-dir out --round-index "${ROUND}"
+          python3 - <<'PY'
+          import json, os
+          rnd = os.environ["ROUND"]
+          meta = json.load(open(f"out/round-{rnd}/merge_meta.json"))
+          print("stop_recommended=", meta["stop_recommended"])
+          print("stop_reasons=", meta.get("stop_reasons"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-state-round-${{ inputs.round_index }}
+          path: |
+            out/global
+            out/round-${{ inputs.round_index }}
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pareo-archive-${{ needs.plan.outputs.scenario_slug }}
+          path: |
+            out/global/archive.csv
+            out/global/archive_meta.json
+          retention-days: 90

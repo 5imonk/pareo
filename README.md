@@ -2,7 +2,7 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 Mock lauffähig; lokaler Eval-Rauchtest möglich.
+**Status:** v1 Mock lauffähig; lokaler Eval-Rauchtest möglich; Eval-GA-Workflow vorhanden.
 
 ## Kurz
 
@@ -38,6 +38,14 @@ cargo test   # MockEvalBackend, ohne SDOstream
 ```
 
 CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout.
+
+Echter Eval-Lauf, manuell, eine Runde:
+
+```bash
+gh workflow run pareo-round.yml --ref <branch> -f scenario=eval_smoke_ci.json -f round_index=0
+```
+
+Der Workflow baut `sdostream-clust-eval` einmal (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`), checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 
 G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und schreibt `trials/g20_mock.json`. Ein echter Eval-GA gilt erst nach diesem Gate als produktiv.
 
