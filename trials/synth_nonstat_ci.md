@@ -30,3 +30,11 @@ Vergleich der ersten Synth-Studie (Stand vor Footprint-/Slot-/`run_id`-Änderung
 - `scale_delta=0.0`, `timeout_fraction=0.0`, `incomplete_round=false`, keine `missing_shards`.
 
 Daten liegen lokal unter `out/remote/<run-id>/` (nicht versioniert), abholbar per `scripts/pull_ci.sh <run-id> <round-index>`.
+
+## G25-Wiederholung (`4a87573`)
+
+- Runs `51453380159` → `51453758521` → `51454109482` → `51454545923` (alle `success`), davor Smoke `51452963384`.
+- Erster Lauf (Smoke) füllt den Toolchain-Cache (`eval-toolchain-v1-Linux-X64-0967b83a357a862a`); die Synth-Runden treffen ihn (`Cache restored successfully`). Cross-Repo-Checkouts, Rust-Setup und Build werden in `build-eval-toolchain` übersprungen.
+- Dauer `build-eval-toolchain`: vorher 47–51 s pro Runde, jetzt 13 s (Runde 0) bzw. 6–9 s (Folgerunden).
+- Ergebnis: **128/128 `ok`** (4 Regionen je Runde), HV 0.9512 → 1.0381 → 1.0742 → 1.0742, Stopp `max_rounds` + `max_evals`, 10 nicht-dominierte Punkte, bestes `h_ami` 0.9288, schnellstes `elapsed_s` 0.091.
+- `scale_delta=0.0`, `timeout_fraction=0.0`, `incomplete_round=false`; pro Runde eine eigene `run_id`, in `next_regions.json` bleibt `run_id` leer.
