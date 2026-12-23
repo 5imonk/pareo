@@ -2,13 +2,14 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 Mock lauffähig; lokaler Eval-Rauchtest möglich; Eval-GA-Workflow vorhanden.
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Dashboard in `sdo-eval` und ein „run until stop“-Wrapper sind der nächste Schritt.
 
 ## Kurz
 
 - Ruft z. B. `sdostream-clust-eval` auf, liest zwei Ziel-Spalten aus der Eval-CSV.
 - **Merge** baut kumulative Front, Archiv und `next_regions.json` für die nächste Runde.
 - Kein zentrales Optuna/Ray-Storage; **Infrastruktur-First** (ephemere CI-Runs).
+- Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator (oder später ein Wrapper), bis `stop_recommended=true`.
 
 ## Dokumentation
 
@@ -29,7 +30,7 @@ pareo merge-round   --scenario … --out-dir out --round-index 0 --mock-eval
 pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 ```
 
-`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik.
+`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik. `run-local --rounds N` fährt mehrere Runden in einem Prozess.
 
 ## Testen
 
@@ -38,6 +39,8 @@ cargo test   # MockEvalBackend, ohne SDOstream
 ```
 
 CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout.
+
+## Eval-GA, eine Runde pro Run
 
 Echter Eval-Lauf, manuell, eine Runde:
 
@@ -51,18 +54,20 @@ Produktives Synth-Szenario (`h_ami` max, `elapsed_s` min, 4 Regionen × 8 Trials
 gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=0
 ```
 
-Folgerunde `k+1` mit dem letzten grünen Merge-Run:
+Folgerunde `k+1` mit dem letzten **grünen Merge-Run**. `round_index` muss `last_round_index + 1` sein:
 
 ```bash
 gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=1 -f prior_workflow_run_id=<run-id>
 ```
 
+Nach dem Merge `round-<k>/merge_meta.json` lesen. Bei `stop_recommended=true` keine Folgerunde ohne Override. v1 startet jede Runde als eigenen `workflow_dispatch`. Ein Wrapper „run until stop“ ist v1.1 (G23), kein Always-on-Scheduler.
+
 Der Workflow baut `sdostream-clust-eval` einmal (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`), checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Die Shard-Matrix folgt `n_regions` aus dem Plan; Shard-Jobs haben 350 Minuten Timeout. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 
-Fertige Runs kommen mit `scripts/pull_ci.sh <run-id>` nach `out/remote/<run-id>/`. Optional zweites Argument: Rundenindex, Default `0`. Dort liegen `global/pareto_front_latest.csv`, `global/archive.csv` und `round-<k>/merge_meta.json`.
+Fertige Runs kommen mit `scripts/pull_ci.sh <run-id> [round-index]` nach `out/remote/<run-id>/`. Default-Runde ist `0`. Dort liegen `global/pareto_front_latest.csv`, `global/archive.csv` und `round-<k>/merge_meta.json`.
 
 ```bash
-scripts/pull_ci.sh 51356691665
+scripts/pull_ci.sh 51364873051 3
 ```
 
 G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und schreibt `trials/g20_mock.json`. Ein echter Eval-GA gilt erst nach diesem Gate als produktiv.
