@@ -1,6 +1,6 @@
 use crate::config::{Scenario, Sense};
 use crate::moo::{
-    default_hv_ref, hypervolume_2d, hv_contribution, pareto_front, scale_eps, scale_g, Point,
+    default_hv_ref, hv_contribution, hypervolume_2d, pareto_front, scale_eps, scale_g, Point,
 };
 use crate::region_geom::{overlap_ratio, trust_box, union_box, HyperBox};
 use crate::trial::{sense_flip, Trial};
@@ -45,6 +45,8 @@ pub struct PlanFile {
     pub regions: Vec<RegionSpec>,
     #[serde(default)]
     pub recovered_state: bool,
+    #[serde(default)]
+    pub started_at_unix_s: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,7 +105,12 @@ pub fn hv_world(
     } else {
         ([0.0, 0.0], [1.0, 1.0], false)
     };
-    let eps_n = scale_eps(scenario.pareto.epsilon, min, max, scenario.pareto.epsilon_floor);
+    let eps_n = scale_eps(
+        scenario.pareto.epsilon,
+        min,
+        max,
+        scenario.pareto.epsilon_floor,
+    );
     let href = scenario.pareto.hv_ref.unwrap_or_else(default_hv_ref);
     HvWorld {
         min,
@@ -170,7 +177,12 @@ pub fn hv_contrib_region(
     let mut all = archive_before.to_vec();
     all.extend(round_ok.iter().cloned());
     let mut without = archive_before.to_vec();
-    without.extend(round_ok.iter().filter(|t| t.region_id != region_id).cloned());
+    without.extend(
+        round_ok
+            .iter()
+            .filter(|t| t.region_id != region_id)
+            .cloned(),
+    );
     let hv_all = world.hv(&all, scenario);
     let hv_wo = world.hv(&without, scenario);
     (hv_all - hv_wo).max(0.0)
@@ -228,15 +240,15 @@ pub fn should_discard(
     region: &RegionSpec,
     n_trials_ok: u32,
     last: RoundOutcome,
-    scenario: &Scenario,
+    min_trials: u32,
+    l_min: f64,
+    tau_fail: u32,
 ) -> bool {
-    if region.l < scenario.region.l_min {
+    if region.l < l_min {
         return true;
     }
     let failish = matches!(last, RoundOutcome::Failure | RoundOutcome::TimeoutOnly);
-    region.fail_streak >= scenario.region.tau_fail
-        && n_trials_ok >= scenario.min_trials_to_discard()
-        && failish
+    region.fail_streak >= tau_fail && n_trials_ok >= min_trials && failish
 }
 
 pub fn max_norm(values: &[f64]) -> Vec<f64> {
@@ -265,25 +277,20 @@ pub fn score_regions(
             (ntot / nn).sqrt()
         })
         .collect();
-    let cover: Vec<f64> = regions
-        .iter()
-        .map(|r| current_box(r).volume())
-        .collect();
+    let cover: Vec<f64> = regions.iter().map(|r| current_box(r).volume()).collect();
     let hv_n = max_norm(hv_prime);
     let ucb_n = max_norm(&ucb);
     let cover_n = max_norm(&cover);
     let fallback = n_ok_archive < 5 || !scale_ok;
     let w_hv = if fallback { 0.0 } else { scenario.score.w_hv };
     (0..regions.len())
-        .map(|i| w_hv * hv_n[i] + scenario.score.w_ucb * ucb_n[i] + scenario.score.w_cover * cover_n[i])
+        .map(|i| {
+            w_hv * hv_n[i] + scenario.score.w_ucb * ucb_n[i] + scenario.score.w_cover * cover_n[i]
+        })
         .collect()
 }
 
-pub fn overlap_adjusted(
-    regions: &[RegionSpec],
-    hv: &[f64],
-    lambda: f64,
-) -> Vec<f64> {
+pub fn overlap_adjusted(regions: &[RegionSpec], hv: &[f64], lambda: f64) -> Vec<f64> {
     let boxes: Vec<HyperBox> = regions.iter().map(current_box).collect();
     (0..regions.len())
         .map(|i| {
@@ -295,7 +302,9 @@ pub fn overlap_adjusted(
                 if i == j {
                     continue;
                 }
-                if regions[i].operator == Operator::Explore && regions[j].operator != Operator::Explore
+                // Explore has no predecessor box: overlap with non-explore neighbors is 0.
+                if (regions[i].operator == Operator::Explore)
+                    != (regions[j].operator == Operator::Explore)
                 {
                     continue;
                 }
@@ -368,7 +377,11 @@ pub fn pick_anchor(
     let front = pareto_front(&pts, world.eps_n);
     let mut best: Option<(&Trial, f64)> = None;
     for t in pool {
-        let p = world.points(&[t.clone()], scenario).into_iter().next().unwrap();
+        let p = world
+            .points(std::slice::from_ref(t), scenario)
+            .into_iter()
+            .next()
+            .unwrap();
         let c = hv_contribution(&front, &p, world.href, world.eps_n);
         match best {
             None => best = Some((t, c)),
@@ -409,9 +422,9 @@ pub fn new_explore(
     scenario: &Scenario,
     dim: usize,
 ) -> RegionSpec {
-    let footprint = HyperBox::unit(dim);
     let l = scenario.region.l_init;
-    let parent_box = trust_box(&center, l, &footprint);
+    let parent_box = trust_box(&center, l, &HyperBox::unit(dim));
+    let footprint = parent_box.clone();
     RegionSpec {
         region_id,
         lineage_id,
@@ -429,15 +442,10 @@ pub fn new_explore(
     }
 }
 
-pub fn initial_region(
-    idx: usize,
-    center: Vec<f64>,
-    scenario: &Scenario,
-    dim: usize,
-) -> RegionSpec {
-    let footprint = HyperBox::unit(dim);
+pub fn initial_region(idx: usize, center: Vec<f64>, scenario: &Scenario, dim: usize) -> RegionSpec {
     let l = scenario.region.l_init;
-    let parent_box = trust_box(&center, l, &footprint);
+    let parent_box = trust_box(&center, l, &HyperBox::unit(dim));
+    let footprint = parent_box.clone();
     RegionSpec {
         region_id: format!("r0-{idx}"),
         lineage_id: format!("lin-{idx}"),
@@ -541,5 +549,46 @@ mod tests {
     fn max_norm_zeros() {
         assert_eq!(max_norm(&[0.0, 0.0]), vec![0.0, 0.0]);
         assert_eq!(max_norm(&[2.0, 1.0]), vec![1.0, 0.5]);
+    }
+
+    #[test]
+    fn birth_footprint_is_start_box_and_clips_refine() {
+        let sc: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0},
+                {"name":"x1","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]}
+        }"#,
+        )
+        .unwrap();
+        let r = initial_region(0, vec![0.5, 0.5], &sc, 2);
+        assert_eq!(r.birth_footprint, r.parent_box);
+        assert_ne!(r.birth_footprint, HyperBox::unit(2));
+        let refined = refine_region(&r, "r1-0".into(), vec![0.0, 1.0], &sc, false);
+        let b = current_box(&refined);
+        assert!(b.lo[0] >= r.birth_footprint.lo[0] - 1e-12);
+        assert!(b.hi[1] <= r.birth_footprint.hi[1] + 1e-12);
+    }
+
+    #[test]
+    fn explore_overlap_with_non_explore_is_zero_both_ways() {
+        let sc: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]}
+        }"#,
+        )
+        .unwrap();
+        let mut refine = initial_region(0, vec![0.5], &sc, 1);
+        refine.operator = Operator::Refine;
+        let exp = new_explore("e".into(), "le".into(), vec![0.5], 1, &sc, 1);
+        let adj = overlap_adjusted(&[refine, exp], &[1.0, 1.0], 0.3);
+        assert_eq!(adj, vec![1.0, 1.0]);
     }
 }

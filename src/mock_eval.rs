@@ -87,7 +87,6 @@ impl EvalBackend for MockEvalBackend {
 mod tests {
     use super::*;
     use crate::config::Scenario;
-    use std::path::PathBuf;
 
     fn scenario() -> Scenario {
         serde_json::from_str(
@@ -136,6 +135,5 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let _ = PathBuf::from(dir);
     }
 }

@@ -2,14 +2,14 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Ein „run until stop“-Wrapper bleibt v1.1 (G23).
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`.
 
 ## Kurz
 
 - Ruft z. B. `sdostream-clust-eval` auf, liest zwei Ziel-Spalten aus der Eval-CSV.
 - **Merge** baut kumulative Front, Archiv und `next_regions.json` für die nächste Runde.
 - Kein zentrales Optuna/Ray-Storage; **Infrastruktur-First** (ephemere CI-Runs).
-- Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator (oder später ein Wrapper), bis `stop_recommended=true`.
+- Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator manuell oder mit `scripts/run_until_stop.sh`, bis `stop_recommended=true`.
 - Das Dashboard in `sdo-eval` (`#pareo`) schreibt One-shot-Szenarien nach `ci/scenarios/` und zeigt copy-paste Commands ohne Secrets.
 
 ## Dokumentation
@@ -31,7 +31,7 @@ pareo merge-round   --scenario … --out-dir out --round-index 0 --mock-eval
 pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 ```
 
-`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik. `run-local --rounds N` fährt mehrere Runden in einem Prozess.
+`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik. `run-local --rounds N` fährt mehrere Runden in einem Prozess und beendet vorzeitig bei `stop_recommended=true`. `validate-space` prüft Schema/Aggregatoren/Fingerprint/Timing; `--probe` (mit `--mock-eval` oder echtem Binary) fährt zusätzlich einen Mini-Eval.
 
 ## Testen
 
@@ -61,7 +61,15 @@ Folgerunde `k+1` mit dem letzten **grünen Merge-Run**. `round_index` muss `last
 gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=1 -f prior_workflow_run_id=<run-id>
 ```
 
-Nach dem Merge `round-<k>/merge_meta.json` lesen. Bei `stop_recommended=true` keine Folgerunde ohne Override. v1 startet jede Runde als eigenen `workflow_dispatch`. Ein Wrapper „run until stop“ ist v1.1 (G23), kein Always-on-Scheduler.
+Nach dem Merge `round-<k>/merge_meta.json` lesen. Bei `stop_recommended=true` keine Folgerunde ohne Override. v1 startet jede Runde als eigenen `workflow_dispatch`. Der v1.1-Wrapper `scripts/run_until_stop.sh` dispatcht Runden automatisch, wartet auf den Merge und übergibt `prior_workflow_run_id`; kein Always-on-Scheduler.
+
+```bash
+scripts/run_until_stop.sh synth_nonstat_ci.json --ref main --max-rounds 4
+# ab Runde 2 eines bestehenden Laufs:
+scripts/run_until_stop.sh synth_nonstat_ci.json --ref main --start-round 2 --prior-run-id <run-id>
+```
+
+Der Wrapper bricht bei fehlgeschlagenem Workflow-Run oder fehlendem Artifact ab, liest `stop_recommended`/`stop_reasons` aus `merge_meta.json` und respektiert bei `stop_recommended=true` einen Stopp (Fortsetzen nur mit `--ignore-stop`). `--dry-run` zeigt die geplanten Dispatches. `trials_per_shard_mode: auto` berechnet `trials_per_shard = max(1, floor(auto_trials_safety × shard_wall_budget_s / t_eff))` aus `expected_trial_elapsed_s` bzw. ab `use_archive_p95_after_round` aus dem Archiv-`p95(elapsed_s)` (§5.4); `fill_regions` ist per Default `false`.
 
 Der Workflow baut `sdostream-clust-eval` einmal (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`), checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Die Shard-Matrix folgt `n_regions` aus dem Plan; Shard-Jobs haben 350 Minuten Timeout. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 

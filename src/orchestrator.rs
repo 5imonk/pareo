@@ -1,5 +1,7 @@
 use crate::config::{require_valid, HvScale, Scenario, ValidationReport};
-use crate::eval_client::{mock_requested, trial_work_dir, EvalBackend, EvalOutcome, SubprocessEval};
+use crate::eval_client::{
+    mock_requested, trial_work_dir, EvalBackend, EvalOutcome, SubprocessEval,
+};
 use crate::mock_eval::MockEvalBackend;
 use crate::moo::{better_kpi, pareto_front, strictly_eps_dominates, Point};
 use crate::region::{
@@ -23,8 +25,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
+
+fn now_unix_s() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchiveMeta {
@@ -39,6 +48,10 @@ pub struct ArchiveMeta {
     pub hv_stall_rounds: u32,
     #[serde(default)]
     pub wall_s: f64,
+    #[serde(default)]
+    pub hv_bounds_min: Option<[f64; 2]>,
+    #[serde(default)]
+    pub hv_bounds_max: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +67,8 @@ pub struct MergeMeta {
     pub hv: f64,
     pub hv_prev: Option<f64>,
     pub scale_delta: f64,
+    pub round_wall_s: f64,
+    pub hv_stall_rounds: u32,
     pub hv_bounds_exceeded: bool,
     pub timeout_fraction: f64,
     pub n_ok: u32,
@@ -113,22 +128,68 @@ impl Paths {
 
 pub fn validate_space(scenario_path: &Path, probe: bool, mock: bool) -> Result<ValidationReport> {
     let scenario = Scenario::load(scenario_path)?;
+    let mock = mock_requested(mock);
     let mut report = crate::config::validate_scenario(&scenario);
-    if probe {
-        report.warnings.push(
-            "validate-space --probe ist optional; Mini-Eval wird in v1 nur lokal ausgeführt".into(),
+    if !mock
+        && scenario.dataset.data_repo_sha.is_none()
+        && scenario.dataset.content_sha256.is_none()
+    {
+        report.errors.push(
+            "dataset_fingerprint fehlt: data_repo_sha/content_sha256 setzen (lokal Datei auflösbar?)".into(),
         );
-        if !mock && scenario.eval.binary.is_none() {
-            report
-                .warnings
-                .push("probe ohne eval.binary — übersprungen".into());
+    }
+    if probe {
+        let n_search = n_search_dims(&scenario.space.specs);
+        let unit = vec![0.5; n_search];
+        match decode_unit(&scenario.space.specs, &unit) {
+            Ok(params) => {
+                let eval = backend(&scenario, mock);
+                let work = std::env::temp_dir().join(format!("pareo-probe-{}", Uuid::new_v4()));
+                let timeout_s = scenario
+                    .eval_timing
+                    .resolved_trial_timeout_s()
+                    .unwrap_or(30.0);
+                let outcome =
+                    eval.evaluate(&params.values, &work, Duration::from_secs_f64(timeout_s));
+                let _ = fs::remove_dir_all(&work);
+                match outcome {
+                    EvalOutcome::Ok { obj, .. } => {
+                        if !obj[0].is_finite() || !obj[1].is_finite() {
+                            report.errors.push("probe lieferte NaN/Inf".into());
+                        }
+                    }
+                    EvalOutcome::Timeout { .. } => {
+                        report.errors.push("probe timeout".into());
+                    }
+                    EvalOutcome::EvalError { reason, .. } => {
+                        if reason.starts_with("repeat_rows=") {
+                            report
+                                .warnings
+                                .push(format!("eval.repeat_rows-Mismatch: {reason}"));
+                        } else {
+                            report.errors.push(format!("probe eval_error: {reason}"));
+                        }
+                    }
+                    EvalOutcome::InvalidMetric { reason, .. } => {
+                        report
+                            .errors
+                            .push(format!("probe invalid_metric: {reason}"));
+                    }
+                }
+            }
+            Err(e) => report
+                .errors
+                .push(format!("probe Parameter unauflösbar: {e}")),
         }
     }
     for w in &report.warnings {
         eprintln!("Warnung: {w}");
     }
     if !report.ok() {
-        bail!("validate-space fehlgeschlagen:\n- {}", report.errors.join("\n- "));
+        bail!(
+            "validate-space fehlgeschlagen:\n- {}",
+            report.errors.join("\n- ")
+        );
     }
     println!("validate-space ok ({})", scenario.slug());
     Ok(report)
@@ -144,6 +205,22 @@ fn backend(scenario: &Scenario, mock: bool) -> Box<dyn EvalBackend> {
 
 fn load_archive(paths: &Paths, scenario: &Scenario) -> Result<Vec<Trial>> {
     read_trials(&paths.archive(), &scenario.objectives)
+}
+
+fn archive_p95_s(trials: &[Trial]) -> Option<f64> {
+    let mut xs: Vec<f64> = trials
+        .iter()
+        .filter(|t| t.is_ok() && t.elapsed_s.is_finite() && t.elapsed_s >= 0.0)
+        .map(|t| t.elapsed_s)
+        .collect();
+    if xs.is_empty() {
+        return None;
+    }
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let idx = ((0.95 * xs.len() as f64).ceil() as usize)
+        .saturating_sub(1)
+        .min(xs.len() - 1);
+    Some(xs[idx])
 }
 
 fn load_meta(paths: &Paths) -> Result<Option<ArchiveMeta>> {
@@ -184,10 +261,8 @@ pub fn plan_round(
     let paths = Paths::new(out_dir);
     fs::create_dir_all(paths.round(round_index))?;
     let dim = n_continuous_dims(&scenario.space.specs);
-    let n_search = n_search_dims(&scenario.space.specs);
-    let _ = n_search;
 
-    let plan = if round_index == 0 {
+    let mut plan = if round_index == 0 {
         let mut rng = rng_from_seed(plan_seed(scenario.scenario_seed));
         let n = scenario.max_regions.max(1);
         let n_cand = (n * 16).max(32) as usize;
@@ -205,6 +280,7 @@ pub fn plan_round(
             n_regions: regions.len() as u32,
             regions,
             recovered_state: false,
+            started_at_unix_s: 0.0,
         }
     } else if recover {
         recover_plan(&scenario, &paths, round_index, mock)?
@@ -215,9 +291,7 @@ pub fn plan_round(
                 eprintln!("Warnung: next_regions.json fehlt, recover-from-archive");
                 recover_plan(&scenario, &paths, round_index, mock)?
             } else {
-                bail!(
-                    "weder next_regions.json noch Archiv für Runde {round_index} — Abbruch"
-                );
+                bail!("weder next_regions.json noch Archiv für Runde {round_index} — Abbruch");
             }
         } else {
             let mut plan: PlanFile = serde_json::from_str(&fs::read_to_string(&next_path)?)?;
@@ -228,8 +302,13 @@ pub fn plan_round(
             plan
         }
     };
+    plan.run_id = Uuid::new_v4().to_string();
+    plan.started_at_unix_s = now_unix_s();
 
-    fs::write(paths.plan(round_index), serde_json::to_string_pretty(&plan)?)?;
+    fs::write(
+        paths.plan(round_index),
+        serde_json::to_string_pretty(&plan)?,
+    )?;
     println!(
         "plan-round {} n_regions={} run_id={}",
         round_index, plan.n_regions, plan.run_id
@@ -245,7 +324,12 @@ fn pad_center(mut c: Vec<f64>, dim: usize) -> Vec<f64> {
     c
 }
 
-fn recover_plan(scenario: &Scenario, paths: &Paths, round_index: u32, mock: bool) -> Result<PlanFile> {
+fn recover_plan(
+    scenario: &Scenario,
+    paths: &Paths,
+    round_index: u32,
+    mock: bool,
+) -> Result<PlanFile> {
     if !paths.archive().exists() {
         bail!("recover-from-archive ohne Archiv — Abbruch");
     }
@@ -261,7 +345,11 @@ fn recover_plan(scenario: &Scenario, paths: &Paths, round_index: u32, mock: bool
         .map(|t| t.continuous.clone())
         .collect();
     if cands.is_empty() {
-        cands = lhs((scenario.max_regions * 16).max(32) as usize, dim.max(1), &mut rng);
+        cands = lhs(
+            (scenario.max_regions * 16).max(32) as usize,
+            dim.max(1),
+            &mut rng,
+        );
     }
     let first = cands[0].clone();
     let n = scenario.max_regions.max(1) as usize;
@@ -285,6 +373,7 @@ fn recover_plan(scenario: &Scenario, paths: &Paths, round_index: u32, mock: bool
         n_regions: regions.len() as u32,
         regions,
         recovered_state: true,
+        started_at_unix_s: 0.0,
     })
 }
 
@@ -339,7 +428,12 @@ pub fn run_shard(
             .resolved_trial_timeout_s()
             .unwrap_or(30.0),
     );
-    let n_trials = scenario.trials_per_shard();
+    let archive_p95 = if scenario.archive_p95_eligible(round_index) {
+        archive_p95_s(&archive)
+    } else {
+        None
+    };
+    let n_trials = scenario.trials_per_shard_with_p95(archive_p95);
     let n_search = n_search_dims(&scenario.space.specs);
     let cont_idx = continuous_indices(&scenario.space.specs);
     let dim = cont_idx.len();
@@ -370,10 +464,17 @@ pub fn run_shard(
         lhs_in_box(n_wide as usize, &region.parent_box, &mut shard_rng)
     };
     let shard_start = Instant::now();
-    let budget = Duration::from_secs_f64(scenario.eval_timing.shard_wall_budget_s);
+    let budget_s = scenario.eval_timing.shard_wall_budget_s;
+    let budget = Duration::from_secs_f64(budget_s);
+    let trial_est_s = scenario
+        .effective_trial_elapsed_s(archive_p95)
+        .min(timeout.as_secs_f64().max(1e-9));
     let mut trials = Vec::new();
 
     for trial_index in 0..n_trials {
+        if trial_index > 0 && shard_start.elapsed().as_secs_f64() + trial_est_s > budget_s {
+            break;
+        }
         if shard_start.elapsed() > budget {
             break;
         }
@@ -401,6 +502,9 @@ pub fn run_shard(
         let mut hash = String::new();
         let mut last_reason = None;
         for resample in 0..=scenario.max_proposal_resamples {
+            hash.clear();
+            resolved = None;
+            last_reason = None;
             let tseed = trial_seed(sseed, trial_index, resample);
             let mut rng = rng_from_seed(tseed);
             let cont = if dim == 0 {
@@ -564,10 +668,7 @@ fn raw_front(trials: &[Trial], scenario: &Scenario) -> Vec<Trial> {
         .map(|(i, t)| Point::from_trial(t, &scenario.objectives, i))
         .collect();
     let front = pareto_front(&pts, scenario.pareto.epsilon);
-    front
-        .into_iter()
-        .map(|p| ok[p.index].clone())
-        .collect()
+    front.into_iter().map(|p| ok[p.index].clone()).collect()
 }
 
 pub fn merge_round(
@@ -593,8 +694,9 @@ pub fn merge_round(
             .with_context(|| format!("plan.json Runde {round_index}"))?,
     )?;
 
-    if let Some(meta) = load_meta(&paths)? {
-        check_archive_identity(&meta, &scenario, mock)?;
+    let prev_meta = load_meta(&paths)?;
+    if let Some(meta) = prev_meta.as_ref() {
+        check_archive_identity(meta, &scenario, mock)?;
         if round_index > 0 && meta.last_round_index + 1 != round_index && !plan.recovered_state {
             bail!(
                 "round_index {round_index} ≠ last_round_index+1 ({})",
@@ -607,7 +709,8 @@ pub fn merge_round(
 
     let archive_before = load_archive(&paths, &scenario)?;
     let front_before = raw_front(&archive_before, &scenario);
-    let hashes_before: HashSet<String> = front_before.iter().map(|t| t.param_hash.clone()).collect();
+    let hashes_before: HashSet<String> =
+        front_before.iter().map(|t| t.param_hash.clone()).collect();
 
     let mut shard_trials = Vec::new();
     let mut missing = Vec::new();
@@ -647,13 +750,14 @@ pub fn merge_round(
     combined.extend(round_kept.iter().filter(|t| t.is_ok()).cloned());
     let (archive_after_ok, archive_collisions) = dedup_keep(combined, &scenario);
     let _ = archive_collisions;
-    let mut archive_after: Vec<Trial> = archive_after_ok.into_iter().filter(|t| t.is_ok()).collect();
+    let mut archive_after: Vec<Trial> =
+        archive_after_ok.into_iter().filter(|t| t.is_ok()).collect();
     // keep non-ok round rows in round trials only
     archive_after.sort_by(|a, b| a.param_hash.cmp(&b.param_hash));
 
     write_trials(&paths.archive(), &scenario.objectives, &archive_after)?;
-    let mut round_all = round_kept.clone();
-    round_all.extend(shard_trials.iter().filter(|t| !t.is_ok()).cloned());
+    // dedup_keep already retains non-ok rows; do not append them a second time.
+    let round_all = round_kept.clone();
     write_trials(
         &paths.round(round_index).join("trials.csv"),
         &scenario.objectives,
@@ -694,16 +798,38 @@ pub fn merge_round(
     let frozen = load_frozen_bounds(&paths, &scenario, round_index)?;
     let world = hv_world(&archive_after, &scenario, frozen);
     let hv = world.hv(&archive_after, &scenario);
-    let prev_meta = load_meta(&paths)?;
     let hv_prev = prev_meta.as_ref().and_then(|m| m.hv_prev);
     let mut stall = prev_meta.as_ref().map(|m| m.hv_stall_rounds).unwrap_or(0);
-    if let (Some(prev), Some(eps)) = (hv_prev, scenario.stop.hv_eps) {
-        if prev > 0.0 && (hv - prev) / prev < eps {
-            stall += 1;
-        } else {
-            stall = 0;
+    let stop_uses_hv = scenario.stop.hv_eps.is_some() || scenario.stop.hv_patience.is_some();
+    if stop_uses_hv {
+        if let Some(prev) = hv_prev {
+            if prev > 0.0 {
+                let rel = (hv - prev) / prev;
+                let stalled = match scenario.stop.hv_eps {
+                    Some(eps) => rel < eps,
+                    None => rel <= 0.0,
+                };
+                if stalled {
+                    stall += 1;
+                } else {
+                    stall = 0;
+                }
+            }
         }
     }
+    let scale_delta = match prev_meta.as_ref() {
+        Some(prev) => match (prev.hv_bounds_min, prev.hv_bounds_max) {
+            (Some(prev_min), Some(prev_max)) => bounds_scale_delta(
+                prev_min,
+                prev_max,
+                world.min,
+                world.max,
+                scenario.pareto.epsilon_floor,
+            ),
+            _ => 0.0,
+        },
+        None => 0.0,
+    };
 
     persist_bounds_if_needed(&paths, &scenario, round_index, &world)?;
 
@@ -733,8 +859,13 @@ pub fn merge_round(
     if bounds_exceeded {
         warnings.push("hv_bounds_exceeded".into());
     }
+    if scale_delta > scenario.pareto.scale_delta_warn {
+        warnings.push(format!(
+            "scale_delta {scale_delta:.4} > scale_delta_warn {:.4}",
+            scenario.pareto.scale_delta_warn
+        ));
+    }
 
-    let scale_delta = 0.0;
     let round_ok: Vec<Trial> = round_kept.iter().filter(|t| t.is_ok()).cloned().collect();
 
     let mut rows = Vec::new();
@@ -825,6 +956,12 @@ pub fn merge_round(
     }
     write_regions_csv(&paths.round(round_index).join("regions.csv"), &score_rows)?;
 
+    let merge_p95 = if scenario.archive_p95_eligible(round_index) {
+        archive_p95_s(&archive_before)
+    } else {
+        None
+    };
+    let min_trials = scenario.min_trials_to_discard_with_p95(merge_p95);
     let freeze = incomplete && scenario.merge.freeze_tr_on_incomplete;
     let next = if freeze {
         freeze_next(&plan, round_index + 1)
@@ -839,14 +976,16 @@ pub fn merge_round(
             &scenario,
             &world,
             round_index,
+            min_trials,
         )
     };
     let next_plan = PlanFile {
         round_index: round_index + 1,
-        run_id: plan.run_id.clone(),
+        run_id: String::new(),
         n_regions: next.len() as u32,
         regions: next,
         recovered_state: plan.recovered_state,
+        started_at_unix_s: 0.0,
     };
     fs::write(
         paths.next_regions(round_index),
@@ -854,7 +993,12 @@ pub fn merge_round(
     )?;
 
     let compute_s: f64 = archive_after.iter().map(|t| t.elapsed_s.max(0.0)).sum();
-    let wall_s = prev_meta.as_ref().map(|m| m.wall_s).unwrap_or(0.0) + started.elapsed().as_secs_f64();
+    let round_wall_s = if plan.started_at_unix_s > 0.0 {
+        (now_unix_s() - plan.started_at_unix_s).max(0.0)
+    } else {
+        started.elapsed().as_secs_f64()
+    };
+    let wall_s = prev_meta.as_ref().map(|m| m.wall_s).unwrap_or(0.0) + round_wall_s;
     let stop = evaluate_stop(
         &scenario.stop,
         &StopInput {
@@ -885,6 +1029,8 @@ pub fn merge_round(
         hv,
         hv_prev,
         scale_delta,
+        round_wall_s,
+        hv_stall_rounds: stall,
         hv_bounds_exceeded: bounds_exceeded,
         timeout_fraction,
         n_ok: n_ok_archive,
@@ -904,6 +1050,8 @@ pub fn merge_round(
         hv_prev: Some(hv),
         hv_stall_rounds: stall,
         wall_s,
+        hv_bounds_min: Some(world.min),
+        hv_bounds_max: Some(world.max),
     };
     fs::write(paths.archive_meta(), serde_json::to_string_pretty(&meta)?)?;
 
@@ -932,16 +1080,7 @@ fn freeze_next(plan: &PlanFile, _next_round: u32) -> Vec<RegionSpec> {
 
 fn build_next_regions(
     plan: &PlanFile,
-    rows: &[(
-        RegionSpec,
-        u32,
-        u32,
-        u32,
-        u32,
-        u32,
-        f64,
-        RoundOutcome,
-    )],
+    rows: &[(RegionSpec, u32, u32, u32, u32, u32, f64, RoundOutcome)],
     scores: &[f64],
     delta: &[Trial],
     archive: &[Trial],
@@ -949,6 +1088,7 @@ fn build_next_regions(
     scenario: &Scenario,
     world: &HvWorld,
     round_index: u32,
+    min_trials: u32,
 ) -> Vec<RegionSpec> {
     let max_r = scenario.max_regions.max(1);
     let e_explore = if max_r >= 2 {
@@ -965,38 +1105,47 @@ fn build_next_regions(
         if !matches!(outcome, RoundOutcome::Neutral) {
             adapt_length(&mut r, scenario);
         }
-        let discard = should_discard(&r, *n_lin, *outcome, scenario);
-        let last_chance = scenario.region.last_chance
+        let discard = should_discard(
+            &r,
+            *n_lin,
+            *outcome,
+            min_trials,
+            scenario.region.l_min,
+            scenario.region.tau_fail,
+        );
+        let low_l = r.l < scenario.region.l_min;
+        let last_chance = !low_l
+            && scenario.region.last_chance
             && matches!(outcome, RoundOutcome::Failure)
-            && *n_lin < scenario.min_trials_to_discard()
+            && *n_lin < min_trials
             && !r.last_chance;
         if discard && !last_chance {
             continue;
         }
+        if last_chance {
+            // Last chance keeps L unchanged (§6.5) and only widens sampling.
+            r.l = region.l;
+        }
         survivors.push((i, r, *outcome, *n_lin));
-        let _ = last_chance;
     }
 
     survivors.sort_by(|a, b| scores[b.0].partial_cmp(&scores[a.0]).unwrap());
     let mut next = Vec::new();
-    let mut carry = 0u32;
-    for (i, mut r, outcome, n_lin) in survivors {
-        if carry >= e_carry {
-            break;
-        }
-        let last_chance = scenario.region.last_chance
+    for (_, mut r, outcome, n_lin) in survivors.into_iter().take(e_carry as usize) {
+        let low_l = r.l < scenario.region.l_min;
+        let last_chance = !low_l
+            && scenario.region.last_chance
             && matches!(outcome, RoundOutcome::Failure)
-            && n_lin < scenario.min_trials_to_discard()
+            && n_lin < min_trials
             && !region_was_last_chance(plan, &r);
-        let anchor = pick_anchor(&r, delta, archive, front, scenario, world).unwrap_or(r.center.clone());
+        let anchor =
+            pick_anchor(&r, delta, archive, front, scenario, world).unwrap_or(r.center.clone());
         let new_id = format!("r{}-{}", round_index + 1, next.len());
         r = refine_region(&r, new_id, anchor, scenario, last_chance);
         next.push(r);
-        carry += 1;
-        let _ = i;
     }
 
-    let mut n_explore = e_explore + e_carry.saturating_sub(carry);
+    let mut n_explore = e_explore;
     if scenario.fill_regions {
         n_explore = max_r.saturating_sub(next.len() as u32);
     } else if next.is_empty() {
@@ -1038,6 +1187,22 @@ fn region_was_last_chance(plan: &PlanFile, r: &RegionSpec) -> bool {
         .find(|p| p.lineage_id == r.lineage_id)
         .map(|p| p.last_chance)
         .unwrap_or(false)
+}
+
+fn bounds_scale_delta(
+    prev_min: [f64; 2],
+    prev_max: [f64; 2],
+    new_min: [f64; 2],
+    new_max: [f64; 2],
+    floor: f64,
+) -> f64 {
+    let mut delta = 0.0f64;
+    for i in 0..2 {
+        let span = (prev_max[i] - prev_min[i]).max(floor);
+        delta = delta.max((new_min[i] - prev_min[i]).abs() / span);
+        delta = delta.max((new_max[i] - prev_max[i]).abs() / span);
+    }
+    delta
 }
 
 fn load_frozen_bounds(
@@ -1096,8 +1261,6 @@ pub fn run_local(
     let mock = mock_requested(mock);
     for k in 0..rounds {
         plan_round(scenario_path, out_dir, k, seed, false, mock)?;
-        let plan: PlanFile =
-            serde_json::from_str(&fs::read_to_string(Paths::new(out_dir).plan(k))?)?;
         for i in 0..scenario.max_regions {
             run_shard(scenario_path, out_dir, k, i, seed, mock)?;
         }
@@ -1106,7 +1269,6 @@ pub fn run_local(
             println!("Stopp empfohlen nach Runde {k}: {:?}", meta.stop_reasons);
             break;
         }
-        let _ = plan;
     }
     Ok(())
 }
@@ -1142,12 +1304,18 @@ pub fn run_global_lhs(
         let outcome = eval.evaluate(&p.values, &work, timeout);
         let (status, obj, elapsed, reason) = match outcome {
             EvalOutcome::Ok { obj, elapsed_s } => (TrialStatus::Ok, obj, elapsed_s, None),
-            EvalOutcome::Timeout { elapsed_s } => {
-                (TrialStatus::Timeout, [f64::NAN; 2], elapsed_s, Some("timeout".into()))
-            }
-            EvalOutcome::EvalError { reason, elapsed_s } => {
-                (TrialStatus::EvalError, [f64::NAN; 2], elapsed_s, Some(reason))
-            }
+            EvalOutcome::Timeout { elapsed_s } => (
+                TrialStatus::Timeout,
+                [f64::NAN; 2],
+                elapsed_s,
+                Some("timeout".into()),
+            ),
+            EvalOutcome::EvalError { reason, elapsed_s } => (
+                TrialStatus::EvalError,
+                [f64::NAN; 2],
+                elapsed_s,
+                Some(reason),
+            ),
             EvalOutcome::InvalidMetric { reason, elapsed_s } => (
                 TrialStatus::InvalidMetric,
                 [f64::NAN; 2],
@@ -1193,4 +1361,187 @@ pub fn hv_of_trials_fixed(
 ) -> f64 {
     let world = hv_world(trials, scenario, Some((min, max)));
     world.hv(trials, scenario)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::region::RoundOutcome;
+
+    fn slot_scenario(fill: bool) -> Scenario {
+        let mut sc: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]},
+            "max_regions": 4,
+            "explore_fraction": 0.25,
+            "region": {"l_init": 0.8, "l_min": 0.08, "tau_fail": 1}
+        }"#,
+        )
+        .unwrap();
+        sc.fill_regions = fill;
+        sc
+    }
+
+    #[test]
+    fn bounds_scale_delta_detects_relative_change() {
+        let d = bounds_scale_delta([0.0, 0.0], [1.0, 2.0], [-0.1, 0.0], [1.1, 2.0], 1e-9);
+        assert!((d - 0.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn slots_stay_empty_without_fill_regions() {
+        let sc = slot_scenario(false);
+        let r0 = initial_region(0, vec![0.2], &sc, 1);
+        let r1 = initial_region(1, vec![0.8], &sc, 1);
+        let rows = vec![
+            (r0.clone(), 4, 0, 0, 0, 4, 1.0, RoundOutcome::SuccessExpand),
+            (r1.clone(), 4, 0, 0, 0, 4, 0.5, RoundOutcome::SuccessExpand),
+        ];
+        let plan = PlanFile {
+            round_index: 0,
+            run_id: "r".into(),
+            n_regions: 2,
+            regions: vec![r0, r1],
+            recovered_state: false,
+            started_at_unix_s: 0.0,
+        };
+        let world = hv_world(&[], &sc, None);
+        let next = build_next_regions(&plan, &rows, &[1.0, 0.5], &[], &[], &[], &sc, &world, 0, 4);
+        // 2 refine (+ 1 explore) = 3; fourth slot stays empty until fill_regions.
+        assert_eq!(next.len(), 3);
+        assert_eq!(
+            next.iter()
+                .filter(|r| r.operator == Operator::Refine)
+                .count(),
+            2
+        );
+        assert_eq!(
+            next.iter()
+                .filter(|r| r.operator == Operator::Explore)
+                .count(),
+            1
+        );
+
+        let sc_fill = slot_scenario(true);
+        let next_fill = build_next_regions(
+            &plan,
+            &rows,
+            &[1.0, 0.5],
+            &[],
+            &[],
+            &[],
+            &sc_fill,
+            &world,
+            0,
+            4,
+        );
+        assert_eq!(next_fill.len(), 4);
+    }
+
+    #[test]
+    fn low_l_is_not_overridden_by_last_chance() {
+        let sc = slot_scenario(false);
+        let mut r = initial_region(0, vec![0.5], &sc, 1);
+        r.l = 0.1; // adapt_length halves to 0.05 < l_min 0.08
+        r.succ_streak = 0;
+        r.fail_streak = 0;
+        r.last_chance = false;
+        let rows = vec![(r.clone(), 4, 0, 0, 0, 4, 0.0, RoundOutcome::Failure)];
+        let plan = PlanFile {
+            round_index: 0,
+            run_id: "r".into(),
+            n_regions: 1,
+            regions: vec![r],
+            recovered_state: false,
+            started_at_unix_s: 0.0,
+        };
+        let world = hv_world(&[], &sc, None);
+        let next = build_next_regions(&plan, &rows, &[0.0], &[], &[], &[], &sc, &world, 0, 4);
+        assert!(next.iter().all(|x| x.lineage_id != "lin-0"));
+        assert!(next.iter().any(|x| x.operator == Operator::Explore));
+    }
+
+    #[test]
+    fn last_chance_runs_once_with_same_lineage_and_wide_box() {
+        let sc = slot_scenario(false);
+        let mut r = initial_region(0, vec![0.5], &sc, 1);
+        r.fail_streak = 0;
+        r.succ_streak = 0;
+        let rows = vec![(r.clone(), 4, 0, 0, 0, 2, 0.0, RoundOutcome::Failure)];
+        let plan = PlanFile {
+            round_index: 0,
+            run_id: "r".into(),
+            n_regions: 1,
+            regions: vec![r.clone()],
+            recovered_state: false,
+            started_at_unix_s: 0.0,
+        };
+        let world = hv_world(&[], &sc, None);
+        // n_trials_ok=2 < min_trials=4 -> last_chance should apply once.
+        let next = build_next_regions(&plan, &rows, &[0.0], &[], &[], &[], &sc, &world, 0, 4);
+        let refined: Vec<_> = next.iter().filter(|x| x.lineage_id == "lin-0").collect();
+        assert_eq!(refined.len(), 1);
+        assert!(refined[0].wide_only);
+        assert!(refined[0].last_chance);
+        // L unchanged from the pre-round region (0.8), not the adapted 0.4.
+        assert!((refined[0].l - 0.8).abs() < 1e-12);
+
+        // Following round: was already last_chance and still Failure with too few ok -> discarded.
+        let already = refined[0].clone();
+        let plan2 = PlanFile {
+            round_index: 1,
+            run_id: "r2".into(),
+            n_regions: 1,
+            regions: vec![already.clone()],
+            recovered_state: false,
+            started_at_unix_s: 0.0,
+        };
+        let rows2 = vec![(already, 4, 0, 0, 0, 2, 0.0, RoundOutcome::Failure)];
+        let next2 = build_next_regions(&plan2, &rows2, &[0.0], &[], &[], &[], &sc, &world, 1, 4);
+        // Last chance is not repeated: a surviving lin-0 refines normally again.
+        let lin2: Vec<_> = next2.iter().filter(|x| x.lineage_id == "lin-0").collect();
+        assert!(lin2.len() <= 1);
+        if let Some(r2) = lin2.first() {
+            assert!(!r2.wide_only);
+            assert!(!r2.last_chance);
+            assert!((r2.l - 0.4).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn archive_p95_uses_nearest_rank_over_ok_trials() {
+        let make = |elapsed: f64, status: &str| -> Trial {
+            serde_json::from_value(serde_json::json!({
+                "run_id": "r",
+                "round_index": 0,
+                "region_id": "r0-0",
+                "lineage_id": "lin-0",
+                "shard_index": 0,
+                "param_hash": format!("h{elapsed}"),
+                "status": status,
+                "obj": [1.0, 1.0],
+                "elapsed_s": elapsed,
+                "scenario_name": "s",
+                "space_version": "1",
+                "dataset_fingerprint": "mock:s",
+                "pareo_version": "t",
+                "scenario_seed": 1
+            }))
+            .unwrap()
+        };
+        let trials = vec![
+            make(1.0, "ok"),
+            make(2.0, "ok"),
+            make(3.0, "ok"),
+            make(4.0, "ok"),
+            make(100.0, "timeout"),
+        ];
+        let p95 = archive_p95_s(&trials).unwrap();
+        assert!((p95 - 4.0).abs() < 1e-12);
+        assert_eq!(archive_p95_s(&[]), None);
+    }
 }

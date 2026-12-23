@@ -2,7 +2,7 @@ use pareo::config::Scenario;
 use pareo::orchestrator::{hv_of_trials_fixed, run_global_lhs, run_local};
 use pareo::trial::read_trials;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn median(mut xs: Vec<f64>) -> f64 {
     xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -32,7 +32,7 @@ fn write_scenario(dir: &std::path::Path, w_hv: f64) -> PathBuf {
 const G20_MIN: [f64; 2] = [-1.0, -10.0];
 const G20_MAX: [f64; 2] = [0.0, 0.0];
 
-fn pareo_hv(scenario: &PathBuf, seed: u64, rounds: u32) -> f64 {
+fn pareo_hv(scenario: &Path, seed: u64, rounds: u32) -> f64 {
     let tmp = tempfile::tempdir().unwrap();
     run_local(scenario, tmp.path(), rounds, Some(seed), true).unwrap();
     let scen = Scenario::load(scenario).unwrap();

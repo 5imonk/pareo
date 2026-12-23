@@ -1,6 +1,27 @@
 use crate::config::{AggSource, Objective, RepeatAggregation, Sense};
 use anyhow::{bail, Result};
 
+pub fn is_known_aggregator(agg: &str) -> bool {
+    matches!(
+        agg,
+        "identity"
+            | "eval"
+            | "median"
+            | "mean"
+            | "min"
+            | "max"
+            | "best"
+            | "worst"
+            | "penalized-median"
+            | "penalized_median"
+            | "mean-std"
+            | "mean_std"
+            | "cvar"
+            | "lower-bound"
+            | "lower_bound"
+    )
+}
+
 pub fn aggregate_column(
     values: &[f64],
     sense: Sense,
@@ -19,6 +40,10 @@ pub fn aggregate_column(
             bail!("source=eval erwartet genau eine aggregierte Zeile");
         }
         return Ok(values[0]);
+    }
+    // `min`/`max` are literal raw min/max per §5.2 (no sense flip).
+    if agg == "min" || agg == "max" {
+        return reduce(values, agg, param);
     }
 
     let flip = sense == Sense::Min;
@@ -113,10 +138,22 @@ mod tests {
     #[test]
     fn min_sense_flips_penalized_median() {
         let seeds = [1.0, 2.0, 10.0];
-        let maxed = aggregate_column(&seeds, Sense::Max, "penalized-median", 0.5, AggSource::Pareo)
-            .unwrap();
-        let mined = aggregate_column(&seeds, Sense::Min, "penalized-median", 0.5, AggSource::Pareo)
-            .unwrap();
+        let maxed = aggregate_column(
+            &seeds,
+            Sense::Max,
+            "penalized-median",
+            0.5,
+            AggSource::Pareo,
+        )
+        .unwrap();
+        let mined = aggregate_column(
+            &seeds,
+            Sense::Min,
+            "penalized-median",
+            0.5,
+            AggSource::Pareo,
+        )
+        .unwrap();
         // max: median 2 minus 0.5*|2-1| = 1.5
         assert!((maxed - 1.5).abs() < 1e-9);
         // min: internal flip → values -1,-2,-10; median -2; worst -10; reduced -2 - 0.5*8 = -6; flip back 6
@@ -127,8 +164,10 @@ mod tests {
     #[test]
     fn mean_std_min_adds_penalty() {
         let seeds = [1.0, 3.0];
-        let mined = aggregate_column(&seeds, Sense::Min, "mean-std", 1.0, AggSource::Pareo).unwrap();
-        let maxed = aggregate_column(&seeds, Sense::Max, "mean-std", 1.0, AggSource::Pareo).unwrap();
+        let mined =
+            aggregate_column(&seeds, Sense::Min, "mean-std", 1.0, AggSource::Pareo).unwrap();
+        let maxed =
+            aggregate_column(&seeds, Sense::Max, "mean-std", 1.0, AggSource::Pareo).unwrap();
         assert!(mined > 2.0);
         assert!(maxed < 2.0);
     }
@@ -137,5 +176,39 @@ mod tests {
     fn identity_eval_passthrough() {
         let v = aggregate_column(&[4.2], Sense::Min, "identity", 0.5, AggSource::Eval).unwrap();
         assert_eq!(v, 4.2);
+    }
+
+    #[test]
+    fn literal_min_max_ignore_sense() {
+        let seeds = [1.0, 5.0, 3.0];
+        assert_eq!(
+            aggregate_column(&seeds, Sense::Min, "min", 0.5, AggSource::Pareo).unwrap(),
+            1.0
+        );
+        assert_eq!(
+            aggregate_column(&seeds, Sense::Max, "max", 0.5, AggSource::Pareo).unwrap(),
+            5.0
+        );
+    }
+
+    #[test]
+    fn best_worst_are_sense_aware() {
+        let seeds = [1.0, 5.0, 3.0];
+        assert_eq!(
+            aggregate_column(&seeds, Sense::Min, "best", 0.5, AggSource::Pareo).unwrap(),
+            1.0
+        );
+        assert_eq!(
+            aggregate_column(&seeds, Sense::Min, "worst", 0.5, AggSource::Pareo).unwrap(),
+            5.0
+        );
+        assert_eq!(
+            aggregate_column(&seeds, Sense::Max, "best", 0.5, AggSource::Pareo).unwrap(),
+            5.0
+        );
+        assert_eq!(
+            aggregate_column(&seeds, Sense::Max, "worst", 0.5, AggSource::Pareo).unwrap(),
+            1.0
+        );
     }
 }

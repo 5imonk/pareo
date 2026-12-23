@@ -195,9 +195,9 @@ pub fn embed_continuous(
             unit[idx] = continuous[k];
         }
     }
-    for i in 0..n_search {
+    for (i, slot) in unit.iter_mut().enumerate().take(n_search) {
         if !continuous_index.contains(&i) {
-            unit[i] = rng.gen::<f64>();
+            *slot = rng.gen::<f64>();
         }
     }
     unit

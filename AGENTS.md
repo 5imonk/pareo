@@ -43,7 +43,11 @@ pareo/
 | Rust, direkt | Kein Python-Prototyp für den Orchestrator |
 | Subprozess | Kein Link gegen `sdo` / `mtree` |
 | Modell B | Shards = Regionen, teure Evals, **GitHub Actions**-Matrix (§10.0); Zustand = Artifacts + CSV |
-| Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, manuelles `gh` pro Runde (G23) |
+| Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, `gh` pro Runde (G23), v1.1 `scripts/run_until_stop.sh` |
+| `fill_regions` | Default `false`: freie Slots bleiben leer; `true` füllt alle Slots bis `max_regions` mit `explore` |
+| `birth_footprint` | Startbox `center ± L/2`; `L < L_min` ist definitiv und wird nicht von `last_chance` überstimmt; `last_chance` lässt `L` unverändert |
+| `run_id` | Neue UUID pro `plan-round`/Runde; `next_regions.json` trägt keine `run_id` weiter; Resample-Status pro Trial zurückgesetzt |
+| `trials_per_shard_mode=auto` | `max(1, floor(auto_trials_safety × shard_wall_budget_s / t_eff))`; `t_eff` = Archiv-`p95(elapsed_s)` ab `use_archive_p95_after_round`, sonst `expected_trial_elapsed_s`; Shard stoppt vor Budgetüberschreitung |
 | Merge-gesteuerte TR | §6.5 — keine GP/BO pro Trial; Literaturanker TuRBO/MORBO nur Geometrie |
 | Trust Regions (Box) | `L` = TuRBO-Kantenlänge, Box `center ± L/2`; Überlappung ok; η nur FPS-Zentren |
 | `lineage_id` | Stabil bei Refine; UCB und `n_trials_ok` zählen über die Lineage (§6.4) |
@@ -69,7 +73,8 @@ pareo/
 ## Surfaces synchron halten
 
 - CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
-- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`.
+- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
+- GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true`
 - GA-Workflow + Szenario unter `ci/scenarios/`
 - Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. Der Kern bleibt namensunabhängig.
 

@@ -22,11 +22,16 @@ pub fn validate_spec(spec: &SearchSpec) -> Result<(), String> {
         SpecMode::Range | SpecMode::LogRange | SpecMode::LogInt => {
             let lo = spec.lo.ok_or_else(|| format!("{}: lo fehlt", spec.name))?;
             let hi = spec.hi.ok_or_else(|| format!("{}: hi fehlt", spec.name))?;
-            if !(lo < hi) {
+            if lo.is_nan() || hi.is_nan() || lo >= hi {
                 return Err(format!("{}: lo muss < hi sein", spec.name));
             }
             if matches!(spec.mode, SpecMode::LogRange | SpecMode::LogInt) && lo <= 0.0 {
                 return Err(format!("{}: log-Modus braucht lo > 0", spec.name));
+            }
+            if let Some(step) = spec.step {
+                if !step.is_finite() || step <= 0.0 {
+                    return Err(format!("{}: step muss > 0 sein", spec.name));
+                }
             }
         }
         SpecMode::List => {
@@ -65,10 +70,12 @@ pub fn log_int_grid(spec: &SearchSpec) -> Vec<i64> {
     let end = hi.log(base).floor() as i32 + 1;
     for exp in start..=end {
         let v = base.powi(exp).round() as i64;
-        if v as f64 >= lo - 1e-12 && v as f64 <= hi + 1e-12 && v > 0 {
-            if out.last().copied() != Some(v) {
-                out.push(v);
-            }
+        if v as f64 >= lo - 1e-12
+            && v as f64 <= hi + 1e-12
+            && v > 0
+            && out.last().copied() != Some(v)
+        {
+            out.push(v);
         }
     }
     if out.is_empty() {
