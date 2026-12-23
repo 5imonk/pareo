@@ -659,7 +659,7 @@ Pareo ist **primär** für die Art Parallelität und Zustandslosigkeit ausgelegt
 
 | CI-Fähigkeit | Rolle in Pareo | Bewusste Nicht-Nutzung |
 |--------------|----------------|-------------------------|
-| **Matrix-Job** mit fester Größe `max_regions` | ein Slot = eine Region / Shard | dynamische Worker-Skalierung wie Ray (`num_workers`) |
+| **Matrix-Job** pro Region (`n_regions`, Cap `max_regions`) | ein Shard = eine Region | dynamische Worker-Skalierung wie Ray (`num_workers`) |
 | **`needs` / Job-Graph** | Shards → Merge seriell pro Runde | Closed Loop innerhalb eines Runs (Ax Scheduler) |
 | **Artifacts** Upload/Download | `pareo-state-round-<k>`, `pareo-archive-<slug>`, `trials.csv`, Toolchain-Binaries (G1, G12) | zentrales RDB (Optuna Storage), Ray `storage_path` |
 | **`workflow_dispatch`** + Inputs | menschlich getriggerte Runde k+1, `prior_workflow_run_id` (G23); Job-Permissions `contents: read`, `actions: read` | `repository_dispatch`-Kette (v1.1) |
@@ -672,7 +672,7 @@ Pareo ist **primär** für die Art Parallelität und Zustandslosigkeit ausgelegt
 #### Grenzen der GA-Welt (offene Flanken → G7, G12, G23, G25)
 
 - **Artifact-Retention** und Größenlimits: State-Bundle + Archiv müssen geplant werden (§10.2); kein Ersatz für Langzeit-DB.
-- **Matrix-No-Ops:** feste `max_regions`-Slots auch bei kleinem `n_regions` — einfacher Graph, etwas verschwendete Job-Slots (G7).
+- **Matrix-Größe = `n_regions`:** Die Workflow-Matrix wird aus `plan.json` abgeleitet (`≤ max_regions`); leere Slots erzeugen keine Jobs. `run-shard` bleibt für manuelle/größere Matrizen No-Op-fähig (`i >= n_regions` → Exit 0 + `shard_meta.json` `status=noop`, G7).
 - **Cold start pro Shard:** Download Toolchain + `pareo` + ggf. Daten; in `job_overhead_s` einkalkulieren (G25).
 - **Kein Inter-Trial-Callback:** innerhalb eines Shard-Jobs nur Batch-Sampling (§6.2), kein Modell-Update nach jedem Eval — strukturell anders als qNEHVI-Batches in [BoTorch/Ax](https://botorch.org/docs/tutorials/multi_objective_bo).
 
@@ -893,7 +893,7 @@ Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort 
 | G4 | **Kategorien** | Optuna TPE: kategoriale Distanz; volle Kreuzprodukt-Suche redundant | **geschlossen v1** — §4.5 dokumentiert Bias; v2 Kopplung Kategorie↔Region |
 | G5 | **HV-Stopp** | Ax: Objective-Thresholds; relative `hv_eps` instabil bei kleinem HV | **geschlossen v1** — §8.1; Schwellen tunable; Mindest-`ok`-Trials |
 | G6 | **Doppel-Aggregation** | Noisy MO (NOSTRA): falsches Rauschmodell | **geschlossen v1** — eine Aggregationsstelle §5.2; Pareo-Palette sense-aware; `source=eval` + `sense: min` → Warnung |
-| G7 | **GA-Matrix / No-Ops** | Feste `max_regions`-Matrix vs. dynamische Worker | **geschlossen v1** — No-Op-Jobs §14.3; Kosten bewusst (§14.7) |
+| G7 | **GA-Matrix / No-Ops** | Feste `max_regions`-Matrix vs. dynamische Worker | **geschlossen v1** — Matrix = `n_regions` aus `plan.json`, `max_regions` als Cap; `run-shard`-No-Op für `i >= n_regions` §14.3 |
 | G8 | **Timeout/UCB** | Timeouts dürfen Exploration nicht als „besucht“ zählen | **geschlossen** — §5.3, Timeout-only §6.5 |
 | G9 | **Dedup** | Parallele Regionen: gleiche Params | **geschlossen v1** — Shard gegen Archiv+eigene Hashes; Same-Round erst Merge; `same_round_hash_collisions` (§6.2) |
 | G10 | **Provenance** | Repro & Paper-Tauglichkeit | **geschlossen v1** — Pflichtspalten §9 |
@@ -1012,7 +1012,7 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 
 1. **Szenario** bleibt im Repo unter `ci/scenarios/<name>.json` (versioniert mit `space_version` im JSON).
 2. Pro Workflow-Run: Eingabe `scenario`, `round_index` (0, 1, …), optional `prior_workflow_run_id`, `archive_fallback` (Default **true**, §10.2). `scenario_slug` aus Szenario-JSON. Permissions: `contents: read`, `actions: read`. Fehlt `prior_workflow_run_id` und `archive_fallback=true`, sucht der Workflow das Archiv (§10.2).
-3. **Runde 0 / k>0:** `plan-round` schreibt `round-<k>/plan.json` mit `n_regions` und Region-Specs. Matrix: **immer `max_regions` Jobs** (G7), `strategy.fail-fast: false`. Job `i`: `run-shard --shard-index=i`; wenn `i >= n_regions` → **No-Op** (Exit 0, `trials.csv` mit Header aber 0 Datenzeilen, dazu `shard_meta.json` mit `{"shard_index":i,"status":"noop","reason":"index>=n_regions"}`), Merge ignoriert No-Ops.
+3. **Runde 0 / k>0:** `plan-round` schreibt `round-<k>/plan.json` mit `n_regions` und Region-Specs. Matrix: **`n_regions` Jobs** aus `plan.json` (Cap `max_regions`, G7), `strategy.fail-fast: false`. Job `i`: `run-shard --shard-index=i`. `run-shard` bleibt für manuelle/größere Matrizen No-Op-fähig: bei `i >= n_regions` Exit 0, `trials.csv` mit Header aber 0 Datenzeilen, dazu `shard_meta.json` mit `{"shard_index":i,"status":"noop","reason":"index>=n_regions"}`; Merge wertet nur `0..n_regions` aus.
 4. Jeder Shard: Download `eval-toolchain-*` + `pareo-*` (§10.1, außer Mock), dann `pareo run-shard` → Artefakt `trials-round-<k>-shard-<i>.csv`.
 5. **Merge:** lädt Shard-CSVs + bei `k>0` Prior-State (§10.2: `pareo-state-round-<k-1>` oder gesuchtes `pareo-archive-<scenario_slug>`); `merge-round` schreibt `round-<k>/…`, aktualisiert `global/`; setzt `stop_recommended` / `stop_reasons`; Upload **`pareo-state-round-<k>`** und **`pareo-archive-<scenario_slug>`** (v1-Pflicht).
 6. **Runde k+1:** manuell `gh workflow run …` mit gleichem `scenario`, `round_index=k+1`; `prior_workflow_run_id` **empfohlen**, sonst Archive-Fallback wenn `archive_fallback=true`. Bei `stop_recommended=true` nur mit explizitem Override fortsetzen.
@@ -1031,7 +1031,7 @@ sequenceDiagram
 
     Dev->>GH: workflow_dispatch scenario, round_index=0
     GH->>GH: plan-round (Runde 0)
-    loop max_regions Slots
+    loop n_regions Shards
         GH->>Sh: run-shard region i
         Sh->>Art: trials-round-0-shard-i.csv
     end
