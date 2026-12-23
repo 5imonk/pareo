@@ -697,12 +697,12 @@ Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15
 
 | Job | Aufgabe |
 |-----|---------|
-| `build-eval-toolchain` | Checkout `sdo-eval`, `sdo`, `mtree`, ggf. `sdo-data`; Release-Build `sdostream-clust-eval`; Upload Artifact **`eval-toolchain-<cache_key>`** |
+| `build-eval-toolchain` | Toolchain-SHAs auflösen, `dist/` per `actions/cache` (`eval-toolchain-v1-<os>-<arch>-<cache_key>`) laden; nur bei Miss Checkout `sdo-eval`, `sdo`, `mtree` + Release-Build; Upload Artifact **`eval-toolchain-<cache_key>`** |
 | `build-pareo` | Checkout **dieses** Repo; `cargo build --release`; Upload **`pareo-<pareo_sha>`** |
 | `shard` | Nur Download beider Artifacts + Lauf **`pareo run-shard`** (Eval dominiert Laufzeit). Job-`timeout-minutes` **>** Szenario `shard_wall_budget_s` + Puffer (§5.4). |
 | `merge` | Shard-CSVs, **`pareo merge-round`**; Upload `pareo-state-round-<k>` **und** `pareo-archive-<scenario_slug>` (G12, §10.2) |
 
-`cache_key` für Eval: Hash aus den eingecheckten Git-SHAs (und ggf. Rust-Toolchain) von `sdo-eval`, `sdo`, `mtree` — Rebuild nur bei Dependency-Wechsel. `actions/cache` auf dem Build-Job ist erlaubt, Artifact bleibt die Schnittstelle für Shards.
+`cache_key` für Eval: Hash aus den eingecheckten Git-SHAs (und ggf. Rust-Toolchain) von `sdo-eval`, `sdo`, `mtree` — Rebuild nur bei Dependency-Wechsel. **v1.1 (G25):** `actions/cache` auf dem Build-Job speichert `dist/` unter dem versionierten Key `eval-toolchain-v1-<os>-<arch>-<cache_key>`; bei Cache-Hit entfallen Cross-Repo-Checkouts und Release-Build, das Artifact bleibt die Schnittstelle für Shards.
 
 **Mock-Workflow (`MOCK_EVAL=1`, §12.2):** nur `build-pareo` → `shard` → `merge`; **kein** `build-eval-toolchain`, kein `sdo`-Checkout.
 
@@ -756,7 +756,7 @@ Ohne `actions: read` scheitert der Download aus einem anderen Run. Private Cross
 
 **Nachteile (bewusst):** zentraler Build-Job = Single Point of Failure (Retry); Cross-Repo-Pinning im Workflow nötig; lokal meist zwei Builds, CI zwei Downloads — dafür keine `max_regions`-fache Sdo-Kompilation.
 
-**Später (v1.1):** Docker-Image mit gleicher Semantik wie `eval-toolchain-*`; optional drittes Artifact nur für große Daten-Snapshots.
+**Umgesetzt (v1.1, G25):** versionierter Toolchain-Cache (`actions/cache`, SHA-Key) mit gleicher Semantik wie `eval-toolchain-*`; Cross-Repo-Checkout und Build laufen nur noch bei Cache-Miss. Ein Docker-/Container-Image bleibt optionale weitere Stufe; optional drittes Artifact nur für große Daten-Snapshots.
 
 **Anti-Pattern:** Matrix-Job baut Sdo + `pareo` selbst (nur Notfall/Doku).
 
@@ -911,7 +911,7 @@ Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort 
 | G22 | **Lexikographischer Tie-Break** | `objectives[0]` bricht Pareto-Neutralität bei Dedup | **geschlossen v1** — §5.1, §7; Dashboard-Label „Tie-Break-Präferenz“ |
 | G23 | **Manuelle Runden / Operator** | Vergessene `prior_workflow_run_id`, falsches `round_index`, Abbruch langer Läufe | **geschlossen v1.1** — Archiv-Suche + `stop_recommended` §10.2/§14.3; `gh` bleibt manuell; Script `scripts/run_until_stop.sh` „run until stop“ (dispatcht, wartet, übergibt `prior_workflow_run_id`, stoppt bei `stop_recommended`) |
 | G24 | **`incomplete_round` TR-Drift** | Fehlende Shards → asymmetrische Verwerfung; Replay selten sinnvoll | **geschlossen v1** — `freeze_tr_on_incomplete` §8; Operator: Ursache §5.4 beheben, dann k+1 — **kein** Replay-Workflow |
-| G25 | **Shard Cold-Start** | Download/Entpacken frisst `job_overhead_s` | **teilweise v1** — §5.4 `job_overhead_s`; tune per Szenario; v1.1 Container-Image |
+| G25 | **Shard Cold-Start** | Download/Entpacken frisst `job_overhead_s` | **teilweise v1 / v1.1** — §5.4 `job_overhead_s`; Toolchain-Cache (SHA-Key) spart Cross-Repo-Build in Folgerunden; Artifact bleibt Shard-Schnittstelle; Docker-Image optional offen |
 | G26 | **Doppel-Suche Eval∧Pareo** | Eval-internes TPE/Grid plus Pareo-Suchraum | **teilweise v1** — §14.6: Pareo **erkennt kein** verstecktes TPE in der Blackbox; nur **deklarierte** Eval-Invokation im Szenario prüfen + Doku/Operator; keine Hard-Fail-Inferenz |
 
 Änderungen an G1–G17, G21–G24 gehören in `KONZEPT.md` und Szenario-Schema; G18–G20, G25–G26 steuern v1.1/v2-Prioritäten.
@@ -991,7 +991,7 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 | Mittel | G23 | Workflow-Wrapper / Checkliste `round_index` + `prior_workflow_run_id` — v1.1 `scripts/run_until_stop.sh` |
 | Mittel | G19 | Shard-Modus `sampler: sobol \| nsga2` bei `trials_per_shard > threshold` |
 | Mittel | G17 | `epsilon_auto` aus Archiv-Varianz (optional) |
-| Mittel | G25 | Docker-/`eval-toolchain`-Image statt ZIP-Download |
+| Mittel | G25 | Toolchain-Cache (`actions/cache`, SHA-Key) umgesetzt v1.1; Docker-Image optional |
 | Niedrig | G18 | Fidelity-Feld im Szenario (MO-ASHA-artig) |
 | Niedrig | G13 | Auto-Rollback nur mit explizitem Operator-Genehmigung |
 | Niedrig | G12 | Artefakt-Suche über API über mehrere Runs/Branches (Zusatz zu festem `scenario_slug`-Slot) |
@@ -1104,4 +1104,4 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - [x] GitHub-Actions-Workflow + Szenario-Beispiel (§10.1 Toolchain, §10.2 State + `pareo-archive-<scenario_slug>`, §14.3)
 - [x] Mock-Benchmark + Score-Ablations + `moo` ε-Tests (G17, G20-Gate vor erstem Eval-GA, §14.7)
 - [x] Dashboard-Erweiterung in `sdo-eval` (`#pareo`, Remote-only, schreibt nach `pareo/ci/scenarios/`)
-- [x] v1.1: `validate-space --probe`, `trials_per_shard_mode=auto` (Archiv-`p95`), `fill_regions`, `hv_patience`/`hv_eps`-Semantik, `scale_delta`-Warnung, `run_id` pro Runde, `scripts/run_until_stop.sh` (G23)
+- [x] v1.1: `validate-space --probe`, `trials_per_shard_mode=auto` (Archiv-`p95`), `fill_regions`, `hv_patience`/`hv_eps`-Semantik, `scale_delta`-Warnung, `run_id` pro Runde, `scripts/run_until_stop.sh` (G23), Toolchain-Cache (G25)

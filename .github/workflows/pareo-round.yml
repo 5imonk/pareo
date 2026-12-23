@@ -51,48 +51,79 @@ jobs:
     outputs:
       cache_key: ${{ steps.meta.outputs.cache_key }}
     steps:
+      - name: Resolve eval toolchain revisions
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.DATA_TOKEN || github.token }}
+          SDO_EVAL_REF: ${{ inputs.sdo_eval_ref }}
+          SDO_REF: ${{ inputs.sdo_ref }}
+          MTREE_REF: ${{ inputs.mtree_ref }}
+        run: |
+          set -euo pipefail
+          sdo_eval_sha=$(gh api "repos/5imonk/sdo/commits/${SDO_EVAL_REF}" --jq .sha)
+          sdo_sha=$(gh api "repos/5imonk/sdo/commits/${SDO_REF}" --jq .sha)
+          mtree_sha=$(gh api "repos/5imonk/mtree/commits/${MTREE_REF}" --jq .sha)
+          cache_key=$(printf '%s' "${sdo_eval_sha}:${sdo_sha}:${mtree_sha}" | sha256sum | cut -c1-16)
+          {
+            echo "sdo_eval_sha=${sdo_eval_sha}"
+            echo "sdo_sha=${sdo_sha}"
+            echo "mtree_sha=${mtree_sha}"
+            echo "cache_key=${cache_key}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore cached eval toolchain
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: dist
+          key: eval-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.cache_key }}
       - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           repository: 5imonk/sdo
           ref: ${{ inputs.sdo_eval_ref }}
           path: sdo-eval
           token: ${{ secrets.DATA_TOKEN || github.token }}
       - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           repository: 5imonk/sdo
           ref: ${{ inputs.sdo_ref }}
           path: sdo
           token: ${{ secrets.DATA_TOKEN || github.token }}
       - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           repository: 5imonk/mtree
           ref: ${{ inputs.mtree_ref }}
           path: mtree
           token: ${{ secrets.DATA_TOKEN || github.token }}
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.cache.outputs.cache-hit != 'true'
       - name: Build eval binary
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: sdo-eval
         run: cargo build --release
-      - name: Toolchain metadata
-        id: meta
+      - name: Stage toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          sdo_eval_sha=$(git -C sdo-eval rev-parse HEAD)
-          sdo_sha=$(git -C sdo rev-parse HEAD)
-          mtree_sha=$(git -C mtree rev-parse HEAD)
-          cache_key=$(printf '%s' "${sdo_eval_sha}:${sdo_sha}:${mtree_sha}" | sha256sum | cut -c1-16)
           mkdir -p dist
           cp sdo-eval/target/release/sdostream-clust-eval dist/
           chmod +x dist/sdostream-clust-eval
           cat > dist/eval_meta.json <<EOF
           {
-            "sdo_eval_sha": "${sdo_eval_sha}",
-            "sdo_sha": "${sdo_sha}",
-            "mtree_sha": "${mtree_sha}",
-            "cache_key": "${cache_key}"
+            "sdo_eval_sha": "${{ steps.meta.outputs.sdo_eval_sha }}",
+            "sdo_sha": "${{ steps.meta.outputs.sdo_sha }}",
+            "mtree_sha": "${{ steps.meta.outputs.mtree_sha }}",
+            "cache_key": "${{ steps.meta.outputs.cache_key }}"
           }
           EOF
-          echo "cache_key=${cache_key}" >> "$GITHUB_OUTPUT"
+      - name: Save eval toolchain cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist
+          key: eval-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.cache_key }}
       - uses: actions/upload-artifact@v4
         with:
           name: eval-toolchain-${{ steps.meta.outputs.cache_key }}

@@ -63,6 +63,7 @@ pareo/
 | `pareto.epsilon` | Laumanns additive ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1); gegenseitige ε-Dominanz → ein Repräsentant |
 | `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
 | Eval Blackbox (G26) | Pareo prüft nur **deklarierte** Eval-Args im Szenario — kein Erkennen internen TPE |
+| Toolchain-Cache (G25) | `build-eval-toolchain` cached `dist/` unter `eval-toolchain-v1-<os>-<arch>-<sha256(repos-shas)>`; bei Hit kein Cross-Repo-Checkout/Build; Shards laden weiter Artifact |
 
 ## Wie testen
 
