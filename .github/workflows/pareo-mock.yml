@@ -55,6 +55,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       n_regions: ${{ steps.plan.outputs.n_regions }}
+      shard_indices: ${{ steps.plan.outputs.shard_indices }}
       scenario_slug: ${{ steps.plan.outputs.scenario_slug }}
     steps:
       - uses: actions/checkout@v4
@@ -108,6 +109,7 @@ jobs:
           n=$(python3 -c "import json; print(json.load(open('out/round-${ROUND}/plan.json'))['n_regions'])")
           slug=$(python3 -c "import json; print(json.load(open('ci/scenarios/${SCENARIO}')).get('scenario_slug') or '${SCENARIO}'.replace('.json',''))")
           echo "n_regions=$n" >> "$GITHUB_OUTPUT"
+          python3 -c 'import json,sys; n=int(sys.argv[1]); assert n>=1; print("shard_indices="+json.dumps(list(range(n))))' "$n" >> "$GITHUB_OUTPUT"
           echo "scenario_slug=$slug" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -118,11 +120,11 @@ jobs:
   shard:
     needs: [build-pareo, plan]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        shard_index: [0, 1]
+        shard_index: ${{ fromJSON(needs.plan.outputs.shard_indices) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -167,9 +169,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          N_REGIONS: ${{ needs.plan.outputs.n_regions }}
         run: |
           set -euo pipefail
-          for i in 0 1; do
+          for i in $(seq 0 $((N_REGIONS - 1))); do
             mkdir -p "out/round-${ROUND}/shard-${i}"
             gh run download "${{ github.run_id }}" \
               -n "trials-round-${ROUND}-shard-${i}" \
