@@ -45,7 +45,19 @@ Echter Eval-Lauf, manuell, eine Runde:
 gh workflow run pareo-round.yml --ref <branch> -f scenario=eval_smoke_ci.json -f round_index=0
 ```
 
-Der Workflow baut `sdostream-clust-eval` einmal (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`), checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
+Produktives Synth-Szenario (`h_ami` max, `elapsed_s` min, 4 Regionen × 8 Trials, bis 4 Runden):
+
+```bash
+gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=0
+```
+
+Folgerunde `k+1` mit dem letzten grünen Merge-Run:
+
+```bash
+gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=1 -f prior_workflow_run_id=<run-id>
+```
+
+Der Workflow baut `sdostream-clust-eval` einmal (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`), checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Die Shard-Matrix folgt `n_regions` aus dem Plan; Shard-Jobs haben 350 Minuten Timeout. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 
 Fertige Runs kommen mit `scripts/pull_ci.sh <run-id>` nach `out/remote/<run-id>/`. Optional zweites Argument: Rundenindex, Default `0`. Dort liegen `global/pareto_front_latest.csv`, `global/archive.csv` und `round-<k>/merge_meta.json`.
 
@@ -69,6 +81,13 @@ cargo run -- run-local --scenario ci/scenarios/eval_smoke.json --out-dir out/eva
 ```
 
 Erwartet: `validate-space` ohne Fehler; jeder `ok`-Trial schreibt `out/eval_smoke/round-0/shard-*/trial-*/summary.csv` mit einer Datenzeile; `trials.csv` und `global/archive.csv` enthalten endliche `h_ami` und `h_ari`. `out/` ist gitignored.
+
+Lokales Synth-Szenario mit denselben absoluten Pfadregeln:
+
+```bash
+cargo run -- validate-space --scenario ci/scenarios/synth_nonstat.json
+cargo run -- run-local --scenario ci/scenarios/synth_nonstat.json --out-dir out/synth_nonstat --rounds 1
+```
 
 ## Lizenz
 

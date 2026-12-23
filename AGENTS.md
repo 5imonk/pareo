@@ -69,7 +69,7 @@ pareo/
 ## Surfaces synchron halten
 
 - CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
-- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`
+- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`.
 - GA-Workflow + Szenario unter `ci/scenarios/`
 - Dashboard (`sdo-eval`): KPI-Auswahl, Aggregator, copy-paste `gh workflow run …` ohne Secrets
 

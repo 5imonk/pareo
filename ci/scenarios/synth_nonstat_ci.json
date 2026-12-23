@@ -1,0 +1,87 @@
+{
+  "scenario_slug": "synth_nonstat_ci",
+  "space_version": "1",
+  "scenario_seed": 11,
+  "objectives": [
+    { "name": "h_ami", "sense": "max" },
+    { "name": "elapsed_s", "sense": "min" }
+  ],
+  "pareto": {
+    "epsilon": [0.0, 0.0],
+    "hv_scale": "fixed_after_round",
+    "hv_scale_fixed_after_round": 0
+  },
+  "space": {
+    "specs": [
+      { "name": "k", "role": "search", "mode": "range", "lo": 20.0, "hi": 150.0, "step": 1.0 },
+      { "name": "chi", "role": "search", "mode": "log_range", "lo": 0.005, "hi": 0.4, "log_base": 2 },
+      { "name": "x", "role": "search", "mode": "range", "lo": 2.0, "hi": 5.0, "step": 1.0 },
+      { "name": "t", "role": "search", "mode": "log_range", "lo": 200.0, "hi": 2000.0, "log_base": 2 },
+      { "name": "zeta", "role": "fixed", "mode": "fixed", "value": 0.5 },
+      { "name": "rho", "role": "fixed", "mode": "fixed", "value": 0.1 },
+      { "name": "target_sampling_rate", "role": "fixed", "mode": "fixed", "value": 0.2 }
+    ]
+  },
+  "eval": {
+    "binary": "__EVAL_BINARY__",
+    "csv": "summary.csv",
+    "csv_columns": ["h_ami", "elapsed_s"],
+    "repeat_rows": "aggregated",
+    "n_repeats": 5,
+    "identity": {
+      "file": "synthetic/nonstat_clean/nonstatdata_clean_1.arff",
+      "seed": "0",
+      "n_repeats": "5"
+    },
+    "args": [
+      "--data-dir",
+      "__DATA_DIR__",
+      "--file",
+      "synthetic/nonstat_clean/nonstatdata_clean_1.arff",
+      "--out-dir",
+      "{out_dir}",
+      "--flat-summary",
+      "--no-viz",
+      "--compute-ts",
+      "false",
+      "--seed",
+      "0",
+      "--n-repeats",
+      "5"
+    ]
+  },
+  "repeat_aggregation": {
+    "source": "eval",
+    "repeat_agg": "identity"
+  },
+  "dataset": {
+    "rel_path": "synthetic/nonstat_clean/nonstatdata_clean_1.arff"
+  },
+  "eval_timing": {
+    "profile": "fast",
+    "runner_class": "hosted",
+    "expected_trial_elapsed_s": 2.0,
+    "trial_elapsed_upper_s": 12.0,
+    "trial_timeout_s": 60.0,
+    "shard_wall_budget_s": 1800,
+    "job_overhead_s": 180,
+    "trials_per_shard": 8,
+    "trials_per_shard_mode": "fixed"
+  },
+  "max_regions": 4,
+  "trials_per_shard": 8,
+  "explore_fraction": 0.5,
+  "refine_fraction": 0.65,
+  "wide_fraction": 0.35,
+  "region": {
+    "tau_fail": 1,
+    "l_init": 0.8
+  },
+  "stop": {
+    "max_rounds": 4,
+    "max_evals": 128,
+    "hv_eps": 0.01,
+    "hv_patience": 2
+  },
+  "max_proposal_resamples": 32
+}

@@ -641,7 +641,7 @@ pareo/
 
 **Subprozess-Parsing:** Szenario deklariert `eval.csv`, `eval.csv_columns`, `eval.repeat_rows`. Exit-Code ≠ 0 → `eval_error`.
 
-**`trials.csv`-Pflichtspalten (G10, v1):** `run_id`, `round_index`, `region_id`, `lineage_id`, `shard_index`, `param_hash`, `status`, beide Ziel-Spalten, `elapsed_s`, `scenario_name`, `space_version`, `dataset_fingerprint`, `pareo_version` (Cargo-Version oder `git describe`), `scenario_seed`. Optional: `eval_git_sha`, `pareo_git_sha`, `workflow_run_id`, `shard_seed`, `setup_elapsed_s`, `eval_elapsed_s` (Setup vs. reiner Eval-Zeit; empfohlen für G16/G25-Kalibrierung).
+**`trials.csv`-Pflichtspalten (G10, v1):** `run_id`, `round_index`, `region_id`, `lineage_id`, `shard_index`, `param_hash`, `status`, beide Ziel-Spalten, `elapsed_s`, `scenario_name`, `space_version`, `dataset_fingerprint`, `pareo_version` (Cargo-Version oder `git describe`), `scenario_seed`. Heißt ein Objective `elapsed_s`, steht die Pareo-Walltime in `pareo_elapsed_s`, damit die Spalten eindeutig bleiben. Optional: `eval_git_sha`, `pareo_git_sha`, `workflow_run_id`, `shard_seed`, `setup_elapsed_s`, `eval_elapsed_s` (Setup vs. reiner Eval-Zeit; empfohlen für G16/G25-Kalibrierung).
 
 ---
 

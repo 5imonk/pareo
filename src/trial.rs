@@ -79,6 +79,14 @@ impl Trial {
     }
 }
 
+pub fn pareo_elapsed_column(objectives: &[Objective]) -> &'static str {
+    if objectives.iter().any(|o| o.name == "elapsed_s") {
+        "pareo_elapsed_s"
+    } else {
+        "elapsed_s"
+    }
+}
+
 pub fn trial_headers(objectives: &[Objective]) -> Vec<String> {
     let h = vec![
         "run_id".into(),
@@ -90,7 +98,7 @@ pub fn trial_headers(objectives: &[Objective]) -> Vec<String> {
         "status".into(),
         objectives[0].name.clone(),
         objectives[1].name.clone(),
-        "elapsed_s".into(),
+        pareo_elapsed_column(objectives).into(),
         "scenario_name".into(),
         "space_version".into(),
         "dataset_fingerprint".into(),
@@ -163,7 +171,10 @@ pub fn read_trials(path: &Path, objectives: &[Objective]) -> Result<Vec<Trial>> 
     let i_status = idx("status").context("status")?;
     let i_o0 = idx(&objectives[0].name).with_context(|| objectives[0].name.clone())?;
     let i_o1 = idx(&objectives[1].name).with_context(|| objectives[1].name.clone())?;
-    let i_elapsed = idx("elapsed_s").context("elapsed_s")?;
+    let elapsed_col = pareo_elapsed_column(objectives);
+    let i_elapsed = idx(elapsed_col)
+        .or_else(|| idx("elapsed_s"))
+        .with_context(|| elapsed_col.to_string())?;
     let i_scen = idx("scenario_name").context("scenario_name")?;
     let i_space = idx("space_version").context("space_version")?;
     let i_fp = idx("dataset_fingerprint").context("dataset_fingerprint")?;
@@ -225,4 +236,33 @@ pub fn flipped(obj: [f64; 2], scenario: &Scenario) -> [f64; 2] {
         sense_flip(obj[0], scenario.objectives[0].sense),
         sense_flip(obj[1], scenario.objectives[1].sense),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Objective, Sense};
+
+    fn obj(name: &str, sense: Sense) -> Objective {
+        Objective {
+            name: name.into(),
+            sense,
+        }
+    }
+
+    #[test]
+    fn elapsed_objective_keeps_unique_walltime_column() {
+        let objectives = [obj("h_ami", Sense::Max), obj("elapsed_s", Sense::Min)];
+        let headers = trial_headers(&objectives);
+        assert_eq!(headers.iter().filter(|h| *h == "elapsed_s").count(), 1);
+        assert!(headers.iter().any(|h| h == "pareo_elapsed_s"));
+    }
+
+    #[test]
+    fn default_walltime_column_stays_elapsed_s() {
+        let objectives = [obj("h_ami", Sense::Max), obj("h_ari", Sense::Max)];
+        let headers = trial_headers(&objectives);
+        assert!(headers.iter().any(|h| h == "elapsed_s"));
+        assert!(!headers.iter().any(|h| h == "pareo_elapsed_s"));
+    }
 }
