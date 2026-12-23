@@ -79,7 +79,11 @@ Remote-only. Play schreibt ein One-shot-Szenario nach `ci/scenarios/<name>.json`
 
 One-shot-Vertrag: `--flat-summary`, genau ein `--file`, zwei CSV-Spalten aus `summary.csv` (`eval.csv_columns` = die Objective-Namen). Kein `--search`, kein `--experiment`, kein `--glob`. `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`. Qualitätsspalten sind Seed-Median, `elapsed_s` ist Seed-Mittel. `--compute-ts false`, außer ein Objective braucht `ts`.
 
+`#pareo` erlaubt als Objectives Qualitäts-KPIs, `elapsed_s`, `ts`, sowie die Hyperparameter-Spalten `target_sampling_rate` (Label `rate`) und `k`. Sense-Default für `k` und `rate` ist `min`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein; sonst lehnt Play ab. Der Pareo-Kern bleibt namensunabhängig: jede in `summary.csv` deklarierte Spalte ist gültig.
+
 Platzhalter `__EVAL_BINARY__` und `__DATA_DIR__` ersetzt `scripts/ci_prepare_eval_scenario.py` im Workflow `pareo-round.yml`. Feste Hyperparameter stehen als `role: fixed` in `space.specs`; Pareo hängt fehlende `--flag value` an. Log-Float wird `log_range`, Log-Integer `log_int`, Default `log_base` 2. Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`. `objectives[0]` ist die Tie-Break-Präferenz; Default `h_ami` max, `elapsed_s` min.
+
+Referenz mit Rate als zweitem Ziel: [`ci/scenarios/synth_nonstat_rate_ci.json`](ci/scenarios/synth_nonstat_rate_ci.json) (`h_ami` max, `target_sampling_rate` min, Suche 0.05–0.4).
 
 Runde 0, Folgerunde und Pull stehen im Commands-Dialog. Nach dem Merge `stop_recommended` in `merge_meta.json` lesen. Falsches `round_index` bricht den Plan-Job ab.
 
