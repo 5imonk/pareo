@@ -2,7 +2,7 @@
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** Konzept (gehärtet; Implementierung folgt)
+**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. „run until stop“ bleibt v1.1 (G23).
 
 ---
 
@@ -629,7 +629,7 @@ pareo/
 │   ├── stop.rs           # Stopp-Policies
 │   ├── orchestrator.rs
 │   └── config.rs
-├── ci/scenarios/         # wie sdo-eval (später)
+├── ci/scenarios/         # Szenarien; Dashboard `#pareo` schreibt hierher
 ├── trials/
 └── out/
     ├── global/archive.csv
@@ -760,8 +760,10 @@ Ohne `actions: read` scheitert der Download aus einem anderen Run. Private Cross
 git add ci/scenarios/<name>.json
 git commit -m "Add scenario <name>"
 git push
-gh workflow run pareo-round.yml --ref <branch> -f scenario=<name>.json
+gh workflow run pareo-round.yml --ref <branch> -f scenario=<name>.json -f round_index=0
 ```
+
+Folgerunde: `-f round_index=<k+1> -f prior_workflow_run_id=<letzter grüner Merge-Run>`. Pull: `scripts/pull_ci.sh <run-id> <round-index>`.
 
 (keine Secrets, kein direkter GitHub-API-Zugriff aus der Maske.)
 
@@ -773,14 +775,25 @@ gh workflow run pareo-round.yml --ref <branch> -f scenario=<name>.json
 
 ## 11. Dashboard / Maske
 
-Wie `sdo-eval`: Preset + Remote-Szenario + **Commands**-Dialog.
+Vorhanden in `sdo-eval` unter `#pareo` (Evaluation-Modus). Remote-only. Play schreibt ein One-shot-Szenario nach `pareo/ci/scenarios/<name>.json`. Commands-Dialog ohne Secrets; das Dashboard ruft `gh` nicht auf.
 
-Zusätzlich für Pareo-Modus:
+One-shot-Vertrag gegen `sdostream-clust-eval`:
 
-- Zwei KPI-Selects + `max`/`min`
-- Aggregator + Parameter
-- `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste, `explore_fraction`
-- Suchraum: gleiche `spec-row`-Semantik inkl. **Log-Toggle** → `log_range` bzw. `log_int` mit Default-Basis **2**
+- `--flat-summary`, genau ein `--file`, kein `--search` / `--experiment` / `--glob`
+- `eval.csv=summary.csv`, zwei Spalten = die Objective-Namen
+- `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`
+- `--compute-ts false`, außer ein Objective braucht `ts`
+- Platzhalter `__EVAL_BINARY__` / `__DATA_DIR__`; der Workflow `pareo-round.yml` ersetzt sie
+
+Maske:
+
+- Zwei KPI-Selects + `max`/`min`; `objectives[0]` ist die Tie-Break-Präferenz (Default `h_ami` max, `elapsed_s` min)
+- `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste
+- Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`
+- Suchraum: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**
+- Feste Hyperparameter als `role: fixed` in `space.specs`
+
+Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0`; Folgerunde mit `round_index=<k+1>` und `prior_workflow_run_id`; Pull mit `scripts/pull_ci.sh`. Nach dem Merge `stop_recommended` in `merge_meta.json` lesen.
 
 ---
 
@@ -1082,4 +1095,4 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - [ ] Optional Eval-Rauchtest
 - [ ] GitHub-Actions-Workflow + Szenario-Beispiel (§10.1 Toolchain, §10.2 State + `pareo-archive-<scenario_slug>`, §14.3)
 - [ ] Mock-Benchmark + Score-Ablations + `moo` ε-Tests (G17, G20-Gate vor erstem Eval-GA, §14.7)
-- [ ] Dashboard-Erweiterung in `sdo-eval` (später, separates Repo-Thema)
+- [x] Dashboard-Erweiterung in `sdo-eval` (`#pareo`, Remote-only, schreibt nach `pareo/ci/scenarios/`)

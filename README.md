@@ -2,7 +2,7 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Dashboard in `sdo-eval` und ein „run until stop“-Wrapper sind der nächste Schritt.
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Ein „run until stop“-Wrapper bleibt v1.1 (G23).
 
 ## Kurz
 
@@ -10,6 +10,7 @@ Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-E
 - **Merge** baut kumulative Front, Archiv und `next_regions.json` für die nächste Runde.
 - Kein zentrales Optuna/Ray-Storage; **Infrastruktur-First** (ephemere CI-Runs).
 - Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator (oder später ein Wrapper), bis `stop_recommended=true`.
+- Das Dashboard in `sdo-eval` (`#pareo`) schreibt One-shot-Szenarien nach `ci/scenarios/` und zeigt copy-paste Commands ohne Secrets.
 
 ## Dokumentation
 
@@ -71,6 +72,16 @@ scripts/pull_ci.sh 51364873051 3
 ```
 
 G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und schreibt `trials/g20_mock.json`. Ein echter Eval-GA gilt erst nach diesem Gate als produktiv.
+
+## Dashboard (`sdo-eval`, `#pareo`)
+
+Remote-only. Play schreibt ein One-shot-Szenario nach `ci/scenarios/<name>.json` in diesem Repo. Das Dashboard ruft `gh` nicht auf und speichert keine Secrets. Arbeitsverzeichnis der Commands ist das Pareo-Repo.
+
+One-shot-Vertrag: `--flat-summary`, genau ein `--file`, zwei CSV-Spalten aus `summary.csv` (`eval.csv_columns` = die Objective-Namen). Kein `--search`, kein `--experiment`, kein `--glob`. `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`. Qualitätsspalten sind Seed-Median, `elapsed_s` ist Seed-Mittel. `--compute-ts false`, außer ein Objective braucht `ts`.
+
+Platzhalter `__EVAL_BINARY__` und `__DATA_DIR__` ersetzt `scripts/ci_prepare_eval_scenario.py` im Workflow `pareo-round.yml`. Feste Hyperparameter stehen als `role: fixed` in `space.specs`; Pareo hängt fehlende `--flag value` an. Log-Float wird `log_range`, Log-Integer `log_int`, Default `log_base` 2. Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`. `objectives[0]` ist die Tie-Break-Präferenz; Default `h_ami` max, `elapsed_s` min.
+
+Runde 0, Folgerunde und Pull stehen im Commands-Dialog. Nach dem Merge `stop_recommended` in `merge_meta.json` lesen. Falsches `round_index` bricht den Plan-Job ab.
 
 ## Lokaler Eval-Rauchtest
 
