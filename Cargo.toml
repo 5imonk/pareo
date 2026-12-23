@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 description = "Region-based 2-objective Pareto search over a black-box eval CLI"
 publish = false
-license = "UNLICENSED"
+license = "MIT"
 
 [lib]
 name = "pareo"
