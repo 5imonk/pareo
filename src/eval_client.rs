@@ -52,24 +52,35 @@ impl EvalBackend for SubprocessEval {
     }
 }
 
+fn absolute_work_dir(work_dir: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(work_dir)?;
+    if work_dir.is_absolute() {
+        Ok(work_dir.to_path_buf())
+    } else {
+        Ok(std::env::current_dir()
+            .context("aktuelles Verzeichnis")?
+            .join(work_dir))
+    }
+}
+
 fn run_subprocess(
     scenario: &Scenario,
     params: &BTreeMap<String, String>,
     work_dir: &Path,
     timeout: Duration,
 ) -> Result<EvalOutcome> {
-    fs::create_dir_all(work_dir)?;
+    let work_dir = absolute_work_dir(work_dir)?;
     let binary = scenario
         .eval
         .binary
         .clone()
         .unwrap_or_else(|| "sdostream-clust-eval".into());
     let mut cmd = Command::new(&binary);
-    cmd.current_dir(work_dir);
+    cmd.current_dir(&work_dir);
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
     for arg in &scenario.eval.args {
-        cmd.arg(substitute(arg, params, work_dir));
+        cmd.arg(substitute(arg, params, &work_dir));
     }
     for (k, v) in params {
         let flag = format!("--{}", k.replace('_', "-"));
@@ -101,7 +112,7 @@ fn run_subprocess(
                         elapsed_s,
                     });
                 }
-                return parse_eval_csv(scenario, work_dir, elapsed_s);
+                return parse_eval_csv(scenario, &work_dir, elapsed_s);
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }

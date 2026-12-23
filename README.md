@@ -2,7 +2,7 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 Mock lauffähig.
+**Status:** v1 Mock lauffähig; lokaler Eval-Rauchtest möglich.
 
 ## Kurz
 
@@ -41,7 +41,20 @@ CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen ×
 
 G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und schreibt `trials/g20_mock.json`. Ein echter Eval-GA gilt erst nach diesem Gate als produktiv.
 
-Optionaler Eval-Rauchtest nur lokal, mit gebautem `sdostream-clust-eval` und kleinem ARFF.
+## Lokaler Eval-Rauchtest
+
+Kein CI-Zwang. `sdo-eval` muss `--flat-summary` können. Binary und `--data-dir` im Szenario absolut setzen, weil Pareo das Eval mit cwd = Trial-Verzeichnis startet. Die Pfade in [`ci/scenarios/eval_smoke.json`](ci/scenarios/eval_smoke.json) gelten für diesen Rechner und sind bei Bedarf anzupassen.
+
+```bash
+# in ../sdo-eval, falls das Release-Binary fehlt
+cargo build --release
+
+# in pareo, ohne --mock-eval
+cargo run -- validate-space --scenario ci/scenarios/eval_smoke.json
+cargo run -- run-local --scenario ci/scenarios/eval_smoke.json --out-dir out/eval_smoke --rounds 1
+```
+
+Erwartet: `validate-space` ohne Fehler; jeder `ok`-Trial schreibt `out/eval_smoke/round-0/shard-*/trial-*/summary.csv` mit einer Datenzeile; `trials.csv` und `global/archive.csv` enthalten endliche `h_ami` und `h_ari`. `out/` ist gitignored.
 
 ## Lizenz
 

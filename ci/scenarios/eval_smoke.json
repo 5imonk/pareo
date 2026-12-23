@@ -1,0 +1,85 @@
+{
+  "scenario_slug": "eval_smoke",
+  "space_version": "1",
+  "scenario_seed": 7,
+  "objectives": [
+    { "name": "h_ami", "sense": "max" },
+    { "name": "h_ari", "sense": "max" }
+  ],
+  "pareto": {
+    "epsilon": [0.0, 0.0],
+    "hv_scale": "running"
+  },
+  "space": {
+    "specs": [
+      { "name": "k", "role": "search", "mode": "range", "lo": 10.0, "hi": 40.0, "step": 1.0 },
+      { "name": "chi", "role": "search", "mode": "range", "lo": 0.01, "hi": 0.4 },
+      { "name": "x", "role": "fixed", "mode": "fixed", "value": 3 },
+      { "name": "t", "role": "fixed", "mode": "fixed", "value": 200 }
+    ]
+  },
+  "eval": {
+    "binary": "/home/simon/Documents/Repos/rust/sdo-eval/target/release/sdostream-clust-eval",
+    "csv": "summary.csv",
+    "csv_columns": ["h_ami", "h_ari"],
+    "repeat_rows": "aggregated",
+    "n_repeats": 2,
+    "identity": {
+      "file": "example/smoke1/basedata_clean_1.arff",
+      "seed": "0",
+      "n_repeats": "2"
+    },
+    "args": [
+      "--data-dir",
+      "/home/simon/Documents/Repos/rust/data",
+      "--file",
+      "example/smoke1/basedata_clean_1.arff",
+      "--out-dir",
+      "{out_dir}",
+      "--flat-summary",
+      "--no-viz",
+      "--compute-ts",
+      "false",
+      "--seed",
+      "0",
+      "--n-repeats",
+      "2",
+      "--x",
+      "3",
+      "--t",
+      "200"
+    ]
+  },
+  "repeat_aggregation": {
+    "source": "eval",
+    "repeat_agg": "identity"
+  },
+  "dataset": {
+    "rel_path": "example/smoke1/basedata_clean_1.arff"
+  },
+  "eval_timing": {
+    "profile": "fast",
+    "runner_class": "hosted",
+    "expected_trial_elapsed_s": 0.5,
+    "trial_elapsed_upper_s": 2.0,
+    "trial_timeout_s": 30.0,
+    "shard_wall_budget_s": 600,
+    "job_overhead_s": 60,
+    "trials_per_shard": 2,
+    "trials_per_shard_mode": "fixed"
+  },
+  "max_regions": 2,
+  "trials_per_shard": 2,
+  "explore_fraction": 0.5,
+  "refine_fraction": 0.65,
+  "wide_fraction": 0.35,
+  "region": {
+    "tau_fail": 1,
+    "l_init": 0.8
+  },
+  "stop": {
+    "max_rounds": 1,
+    "max_evals": 20
+  },
+  "max_proposal_resamples": 32
+}
