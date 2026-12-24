@@ -11,14 +11,15 @@ use crate::region::{
     RoundOutcome,
 };
 use crate::region_geom::{
-    continuous_indices, embed_continuous, fps, lhs, lhs_in_box, sample_in_box,
+    continuous_indices, embed_continuous, fps, lhs, sample_in_box,
 };
+use crate::sampler::{batch_in_box, Nsga2State, SamplerAlgorithm, SamplerRequest};
 use crate::rng::{plan_seed, rng_from_seed, shard_seed, trial_seed};
 use crate::space::{
     decode_unit, n_continuous_dims, n_search_dims, param_hash, sample_unit, validate_params,
 };
 use crate::stop::{evaluate_stop, StopInput};
-use crate::trial::{read_trials, write_trials, Trial, TrialStatus};
+use crate::trial::{read_trials, sense_flip, write_trials, Trial, TrialStatus};
 use crate::PAREO_VERSION;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,12 @@ pub struct MergeMeta {
     pub recovered_from: String,
     pub hv: f64,
     pub hv_prev: Option<f64>,
+    #[serde(default)]
+    pub pareto_epsilon: [f64; 2],
+    #[serde(default)]
+    pub epsilon_auto_active: bool,
+    #[serde(default)]
+    pub epsilon_auto_std: Option<[f64; 2]>,
     pub scale_delta: f64,
     pub round_wall_s: f64,
     pub hv_stall_rounds: u32,
@@ -81,6 +88,12 @@ pub struct ShardMeta {
     pub status: String,
     #[serde(default)]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampler: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampler_requested: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trials_per_shard_planned: Option<u32>,
 }
 
 pub struct Paths {
@@ -408,6 +421,9 @@ pub fn run_shard(
             shard_index,
             status: "noop".into(),
             reason: Some("index>=n_regions".into()),
+            sampler: None,
+            sampler_requested: None,
+            trials_per_shard_planned: None,
         };
         fs::write(
             paths.shard_meta(round_index, shard_index),
@@ -434,6 +450,9 @@ pub fn run_shard(
         None
     };
     let n_trials = scenario.trials_per_shard_with_p95(archive_p95);
+    let sampler_request =
+        SamplerRequest::parse(&scenario.sampler).unwrap_or(SamplerRequest::Lhs);
+    let sampler_alg = sampler_request.resolve(n_trials, scenario.sampler_threshold);
     let n_search = n_search_dims(&scenario.space.specs);
     let cont_idx = continuous_indices(&scenario.space.specs);
     let dim = cont_idx.len();
@@ -453,15 +472,48 @@ pub fn run_shard(
     };
     let n_wide = n_trials.saturating_sub(n_refine);
     let mut shard_rng = rng_from_seed(sseed);
-    let refine_pts = if dim == 0 || n_refine == 0 {
+    let refine_pts = if dim == 0
+        || n_refine == 0
+        || sampler_alg == SamplerAlgorithm::Nsga2
+    {
         Vec::new()
     } else {
-        lhs_in_box(n_refine as usize, &current_box(region), &mut shard_rng)
+        batch_in_box(
+            sampler_alg,
+            n_refine as usize,
+            &current_box(region),
+            &mut shard_rng,
+        )
     };
-    let wide_pts = if dim == 0 || n_wide == 0 {
+    let wide_pts = if dim == 0 || n_wide == 0 || sampler_alg == SamplerAlgorithm::Nsga2 {
         Vec::new()
     } else {
-        lhs_in_box(n_wide as usize, &region.parent_box, &mut shard_rng)
+        batch_in_box(
+            sampler_alg,
+            n_wide as usize,
+            &region.parent_box,
+            &mut shard_rng,
+        )
+    };
+    let mut refine_nsga = if sampler_alg == SamplerAlgorithm::Nsga2 && dim > 0 && n_refine > 0 {
+        Some(Nsga2State::new(
+            dim,
+            current_box(region),
+            n_refine,
+            crate::rng::hash_u64(&[&sseed.to_string(), "nsga2", "refine"]),
+        ))
+    } else {
+        None
+    };
+    let mut wide_nsga = if sampler_alg == SamplerAlgorithm::Nsga2 && dim > 0 && n_wide > 0 {
+        Some(Nsga2State::new(
+            dim,
+            region.parent_box.clone(),
+            n_wide,
+            crate::rng::hash_u64(&[&sseed.to_string(), "nsga2", "wide"]),
+        ))
+    } else {
+        None
     };
     let shard_start = Instant::now();
     let budget_s = scenario.eval_timing.shard_wall_budget_s;
@@ -486,6 +538,18 @@ pub fn run_shard(
         };
         let planned_cont = if dim == 0 {
             Vec::new()
+        } else if sampler_alg == SamplerAlgorithm::Nsga2 {
+            if use_wide {
+                wide_nsga
+                    .as_mut()
+                    .map(|s| s.propose())
+                    .unwrap_or_else(|| sample_in_box(&box_, &mut shard_rng))
+            } else {
+                refine_nsga
+                    .as_mut()
+                    .map(|s| s.propose())
+                    .unwrap_or_else(|| sample_in_box(&box_, &mut shard_rng))
+            }
         } else if use_wide {
             wide_pts
                 .get((trial_index - n_refine) as usize)
@@ -604,6 +668,27 @@ pub fn run_shard(
                 }
             }
         }
+        if sampler_alg == SamplerAlgorithm::Nsga2 && dim > 0 {
+            let fitness = if trial.is_ok() {
+                Some([
+                    -sense_flip(trial.obj[0], scenario.objectives[0].sense),
+                    -sense_flip(trial.obj[1], scenario.objectives[1].sense),
+                ])
+            } else {
+                None
+            };
+            let x = resolved
+                .as_ref()
+                .map(|p| p.continuous.clone())
+                .unwrap_or_else(|| planned_cont.clone());
+            if use_wide {
+                if let Some(st) = wide_nsga.as_mut() {
+                    st.record(x, fitness);
+                }
+            } else if let Some(st) = refine_nsga.as_mut() {
+                st.record(x, fitness);
+            }
+        }
         trials.push(trial);
     }
 
@@ -616,6 +701,9 @@ pub fn run_shard(
         shard_index,
         status: "ok".into(),
         reason: None,
+        sampler: Some(sampler_alg.as_str().into()),
+        sampler_requested: Some(sampler_request.as_str().into()),
+        trials_per_shard_planned: Some(n_trials),
     };
     fs::write(
         paths.shard_meta(round_index, shard_index),
@@ -708,6 +796,23 @@ pub fn merge_round(
     }
 
     let archive_before = load_archive(&paths, &scenario)?;
+    // G17: optional ε calibration from prior archive variance; manual ε is fallback.
+    let mut epsilon_auto_active = false;
+    let mut epsilon_auto_std: Option<[f64; 2]> = None;
+    if let Some(auto) = &scenario.pareto.epsilon_auto {
+        let values: Vec<[f64; 2]> = archive_before
+            .iter()
+            .filter(|t| t.is_ok() && t.obj[0].is_finite() && t.obj[1].is_finite())
+            .map(|t| t.obj)
+            .collect();
+        if let Some((eps, std)) =
+            crate::moo::variance_epsilon(&values, auto.factor, auto.min_trials, auto.max)
+        {
+            scenario.pareto.epsilon = eps;
+            epsilon_auto_active = true;
+            epsilon_auto_std = Some(std);
+        }
+    }
     let front_before = raw_front(&archive_before, &scenario);
     let hashes_before: HashSet<String> =
         front_before.iter().map(|t| t.param_hash.clone()).collect();
@@ -1028,6 +1133,9 @@ pub fn merge_round(
         },
         hv,
         hv_prev,
+        pareto_epsilon: scenario.pareto.epsilon,
+        epsilon_auto_active,
+        epsilon_auto_std,
         scale_delta,
         round_wall_s,
         hv_stall_rounds: stall,

@@ -7,6 +7,7 @@ pub mod orchestrator;
 pub mod region;
 pub mod region_geom;
 pub mod rng;
+pub mod sampler;
 pub mod space;
 pub mod stop;
 pub mod trial;

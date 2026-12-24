@@ -2,7 +2,7 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`.
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17) und `eval.invocation`-Schema (G26).
 
 ## Kurz
 
@@ -20,6 +20,7 @@ Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-E
 | [AGENTS.md](AGENTS.md) | Kurz-Kontext für Beiträge / Agenten |
 | [REFERENZEN.md](REFERENZEN.md) | Literatur, Software, Links |
 | [trials/G20.md](trials/G20.md) | G20-Gate vor dem ersten produktiven Eval-GA |
+| [trials/g19_mock.md](trials/g19_mock.md) | G19-Mock-Benchmark `lhs` / `sobol` / `nsga2` bei Mini-Budget |
 | [trials/synth_nonstat_ci.md](trials/synth_nonstat_ci.md) | Vergleich der Live-Synth-Läufe, Entscheidung zu `fill_regions` |
 
 ## CLI
@@ -34,13 +35,19 @@ pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 
 `MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik. `run-local --rounds N` fährt mehrere Runden in einem Prozess und beendet vorzeitig bei `stop_recommended=true`. `validate-space` prüft Schema/Aggregatoren/Fingerprint/Timing; `--probe` (mit `--mock-eval` oder echtem Binary) fährt zusätzlich einen Mini-Eval.
 
+### Szenario-Optionen (v1.1)
+
+- **Sampler (G19):** `sampler: lhs | sobol | nsga2 | auto` (Default `lhs`), `sampler_threshold` (Default `32`). `auto` nutzt Sobol bis einschließlich Schwellwert, darüber NSGA-II (mindestens 4 Trials/Shard); `nsga2` fällt unter 4 Trials/Shard mit Warnung auf Sobol zurück. Der effektive Sampler steht pro Shard in `shard_meta.json`. Deterministisch aus `scenario_seed`/`shard_seed`; Mock-Benchmark siehe [trials/g19_mock.md](trials/g19_mock.md). Bei Mini-Budget ist NSGA-II nicht automatisch besser als Sobol/LHS.
+- **ε-Kalibrierung (G17):** optional `pareto.epsilon_auto: { factor, min_trials, max? }`. Pro Merge wird aus den `ok`-Werten des Archivs vor der Runde `ε_i = min(factor × sample_std_i, max_i)` gesetzt, sobald `min_trials` (≥ 2, Default 5) erreicht ist; sonst gilt `pareto.epsilon` als Fallback. `merge_meta.json` loggt `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`. Default bleibt manuelles ε.
+- **Eval-Invokation (G26):** `eval.invocation` mit `mode: "single_shot"`, `calls_per_trial: 1` und optional `forbidden_args`. `validate-space` verweigert andere Modi/calls, prüft `eval.args` gegen `eval.forbidden_args` (Default `--search`, `tpe`, `--search-mode`) plus `invocation.forbidden_args` und warnt, wenn `invocation` fehlt. Pareo erkennt kein verstecktes TPE in der Blackbox — die Deklaration ist eine Betriebsvereinbarung.
+
 ## Testen
 
 ```bash
 cargo test   # MockEvalBackend, ohne SDOstream
 ```
 
-CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout.
+CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/g26.rs` (`eval.invocation`/`forbidden_args`).
 
 ## Eval-GA, eine Runde pro Run
 

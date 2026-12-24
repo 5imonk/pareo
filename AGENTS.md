@@ -24,6 +24,7 @@ pareo/
 │   ├── region_geom.rs    # Trust-Region (Hyperbox), FPS, Projektion
 │   ├── region.rs         # Score, Stammbaum, next_regions
 │   ├── moo.rs            # 2D-Pareto
+│   ├── sampler.rs        # G19: LHS/Sobol/NSGA-II + Auflösung sampler/auto
 │   ├── trial.rs
 │   ├── eval_client.rs    # Subprozess + Trait EvalBackend
 │   ├── mock_eval.rs      # Tests ohne SDOstream
@@ -61,20 +62,23 @@ pareo/
 | `eval_timing` im Szenario | Latenzprofil fast/slow; `runner_class` hosted (Shard unter 6 h) vs. self_hosted (Slow 6–24 h); steuert Trials und Timeouts (§5.4) |
 | `scenario_slug` + `pareo-archive-*` | GA-Fallback ohne State-Bundle; Workflow sucht das Archiv (`actions: read`); Merge setzt `stop_recommended` (G12/G23, §10.2) |
 | `pareto.epsilon` | Laumanns additive ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1); gegenseitige ε-Dominanz → ein Repräsentant |
+| `pareto.epsilon_auto` | Optional v1.1 (G17): `ε_i = min(factor × Archiv-Sample-Std_i, max_i)` ab `min_trials` ok-Trials vor der Runde; sonst manuelles `epsilon`; `merge_meta` loggt `pareto_epsilon`/`epsilon_auto_active`/`epsilon_auto_std` |
+| `sampler` / `sampler_threshold` | G19: `lhs` (Default) \| `sobol` \| `nsga2` \| `auto`; `auto` = Sobol bis inkl. Schwellwert (Default 32), darüber NSGA-II (≥4 Trials/Shard); `nsga2` <4 fällt auf Sobol zurück; effektiver Sampler in `shard_meta.json` |
+| `eval.invocation` (G26) | Deklariert `mode=single_shot`, `calls_per_trial=1`, `forbidden_args`; `validate-space` prüft `eval.args` gegen Default-Liste (`--search`, `tpe`, `--search-mode`) + `forbidden_args`; fehlende invocation → Warnung |
 | `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
-| Eval Blackbox (G26) | Pareo prüft nur **deklarierte** Eval-Args im Szenario — kein Erkennen internen TPE |
+| Eval Blackbox (G26) | Pareo prüft nur **deklarierte** Eval-Args/`eval.invocation` im Szenario — kein Erkennen internen TPE |
 | Toolchain-Cache (G25) | `build-eval-toolchain` cached `dist/` unter `eval-toolchain-v1-<os>-<arch>-<sha256(repos-shas)>`; bei Hit kein Cross-Repo-Checkout/Build; Shards laden weiter Artifact |
 
 ## Wie testen
 
-- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score. **Keine** SDOstream-Abhängigkeit in Unit/Integration-Tests.
+- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, G26 `eval.invocation`. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
 - **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7).
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten
 
-- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
-- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
+- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, `eval.invocation`, `eval.forbidden_args`, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
+- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
 - GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true`
 - GA-Workflow + Szenario unter `ci/scenarios/`
 - Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. Der Kern bleibt namensunabhängig.

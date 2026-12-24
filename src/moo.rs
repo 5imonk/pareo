@@ -172,6 +172,42 @@ pub fn scale_g(g: [f64; 2], min: [f64; 2], max: [f64; 2], floor: f64) -> [f64; 2
     out
 }
 
+/// G17: per-objective additive ε from archive sample standard deviation.
+/// Returns `(epsilon, std)` or `None` while fewer than `min_trials` values exist.
+pub fn variance_epsilon(
+    values: &[[f64; 2]],
+    factor: f64,
+    min_trials: u32,
+    max: Option<[f64; 2]>,
+) -> Option<([f64; 2], [f64; 2])> {
+    let n = values.len();
+    if n < 2 || (n as u32) < min_trials {
+        return None;
+    }
+    let mut std = [0.0; 2];
+    for i in 0..2 {
+        let mean = values.iter().map(|v| v[i]).sum::<f64>() / n as f64;
+        let var = values
+            .iter()
+            .map(|v| (v[i] - mean).powi(2))
+            .sum::<f64>()
+            / (n - 1) as f64;
+        if !var.is_finite() || var < 0.0 {
+            return None;
+        }
+        std[i] = var.sqrt();
+    }
+    let mut eps = [factor * std[0], factor * std[1]];
+    if let Some(cap) = max {
+        eps[0] = eps[0].min(cap[0]);
+        eps[1] = eps[1].min(cap[1]);
+    }
+    if !eps[0].is_finite() || !eps[1].is_finite() || eps[0] < 0.0 || eps[1] < 0.0 {
+        return None;
+    }
+    Some((eps, std))
+}
+
 pub fn scale_eps(eps: [f64; 2], min: [f64; 2], max: [f64; 2], floor: f64) -> [f64; 2] {
     [
         eps[0] / (max[0] - min[0]).max(floor),
@@ -243,6 +279,18 @@ mod tests {
         let hv_e = hypervolume_2d(&eps, href);
         assert!(hv_e <= hv_s + 1e-12);
         assert!(eps.len() <= strict.len());
+    }
+
+    #[test]
+    fn variance_epsilon_scales_sample_std_and_respects_min_and_cap() {
+        let vals = [[0.0, 10.0], [2.0, 12.0], [4.0, 14.0]];
+        let (eps, std) = variance_epsilon(&vals, 0.25, 3, None).unwrap();
+        // sample std of [0,2,4] = 2.0; of [10,12,14] = 2.0
+        assert!((std[0] - 2.0).abs() < 1e-12 && (std[1] - 2.0).abs() < 1e-12);
+        assert!((eps[0] - 0.5).abs() < 1e-12 && (eps[1] - 0.5).abs() < 1e-12);
+        assert!(variance_epsilon(&vals, 0.25, 4, None).is_none());
+        let (capped, _) = variance_epsilon(&vals, 0.25, 3, Some([0.1, 0.2])).unwrap();
+        assert!((capped[0] - 0.1).abs() < 1e-12 && (capped[1] - 0.2).abs() < 1e-12);
     }
 
     #[test]

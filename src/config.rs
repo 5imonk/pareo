@@ -32,9 +32,43 @@ impl Default for HvScale {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpsilonAuto {
+    /// ε_i = factor × sample std of archive objective i.
+    #[serde(default = "default_epsilon_auto_factor")]
+    pub factor: f64,
+    /// Require at least this many finite `ok` archive trials.
+    #[serde(default = "default_epsilon_auto_min_trials")]
+    pub min_trials: u32,
+    /// Optional cap per objective in raw objective units.
+    #[serde(default)]
+    pub max: Option<[f64; 2]>,
+}
+
+fn default_epsilon_auto_factor() -> f64 {
+    0.25
+}
+fn default_epsilon_auto_min_trials() -> u32 {
+    5
+}
+
+impl Default for EpsilonAuto {
+    fn default() -> Self {
+        Self {
+            factor: default_epsilon_auto_factor(),
+            min_trials: default_epsilon_auto_min_trials(),
+            max: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParetoConfig {
     #[serde(default = "default_epsilon")]
     pub epsilon: [f64; 2],
+    /// Optional G17: calibrate ε from archive objective variance per merge.
+    /// Manual `epsilon` is used until `min_trials` is reached.
+    #[serde(default)]
+    pub epsilon_auto: Option<EpsilonAuto>,
     #[serde(default)]
     pub hv_scale: HvScale,
     #[serde(default)]
@@ -62,6 +96,7 @@ impl Default for ParetoConfig {
     fn default() -> Self {
         Self {
             epsilon: default_epsilon(),
+            epsilon_auto: None,
             hv_scale: HvScale::Running,
             hv_scale_fixed_after_round: None,
             hv_ref: None,
@@ -173,6 +208,36 @@ pub struct ObjectiveAgg {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EvalInvocation {
+    /// Eval-side mode. Production contract is `single_shot` (G26).
+    #[serde(default = "default_invocation_mode")]
+    pub mode: String,
+    /// Number of eval subprocess calls per Pareo trial; must be 1.
+    #[serde(default = "default_invocation_calls")]
+    pub calls_per_trial: u32,
+    /// Additional forbidden argv tokens merged with `eval.forbidden_args`.
+    #[serde(default)]
+    pub forbidden_args: Vec<String>,
+}
+
+fn default_invocation_mode() -> String {
+    "single_shot".into()
+}
+fn default_invocation_calls() -> u32 {
+    1
+}
+
+impl Default for EvalInvocation {
+    fn default() -> Self {
+        Self {
+            mode: default_invocation_mode(),
+            calls_per_trial: default_invocation_calls(),
+            forbidden_args: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvalConfig {
     #[serde(default)]
     pub binary: Option<String>,
@@ -188,12 +253,18 @@ pub struct EvalConfig {
     pub n_repeats: Option<u32>,
     #[serde(default)]
     pub identity: BTreeMap<String, String>,
-    #[serde(default)]
+    #[serde(default = "default_forbidden_args")]
     pub forbidden_args: Vec<String>,
+    #[serde(default)]
+    pub invocation: Option<EvalInvocation>,
 }
 
 fn default_csv() -> String {
     "summary.csv".into()
+}
+
+fn default_forbidden_args() -> Vec<String> {
+    vec!["--search".into(), "tpe".into(), "--search-mode".into()]
 }
 
 impl Default for EvalConfig {
@@ -206,7 +277,8 @@ impl Default for EvalConfig {
             repeat_rows: Some(RepeatRows::Aggregated),
             n_repeats: None,
             identity: BTreeMap::new(),
-            forbidden_args: vec!["--search".into(), "tpe".into(), "--search-mode".into()],
+            forbidden_args: default_forbidden_args(),
+            invocation: None,
         }
     }
 }
@@ -524,6 +596,8 @@ pub struct Scenario {
     pub fill_regions: bool,
     #[serde(default = "default_sampler")]
     pub sampler: String,
+    #[serde(default = "default_sampler_threshold")]
+    pub sampler_threshold: u32,
 }
 
 fn default_seed() -> u64 {
@@ -546,6 +620,9 @@ fn default_resamples() -> u32 {
 }
 fn default_sampler() -> String {
     "lhs".into()
+}
+fn default_sampler_threshold() -> u32 {
+    32
 }
 
 impl Scenario {
@@ -754,6 +831,25 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
     if scenario.pareto.epsilon.iter().any(|e| *e < 0.0) {
         report.errors.push("pareto.epsilon muss ≥ 0 sein".into());
     }
+    if let Some(auto) = &scenario.pareto.epsilon_auto {
+        if !auto.factor.is_finite() || auto.factor <= 0.0 {
+            report
+                .errors
+                .push("pareto.epsilon_auto.factor muss > 0 und endlich sein".into());
+        }
+        if auto.min_trials < 2 {
+            report
+                .errors
+                .push("pareto.epsilon_auto.min_trials muss ≥ 2 sein".into());
+        }
+        if let Some(max) = auto.max {
+            if max.iter().any(|m| !m.is_finite() || *m < 0.0) {
+                report
+                    .errors
+                    .push("pareto.epsilon_auto.max muss ≥ 0 und endlich sein".into());
+            }
+        }
+    }
     if !scenario.pareto.scale_delta_warn.is_finite() || scenario.pareto.scale_delta_warn < 0.0 {
         report
             .errors
@@ -852,15 +948,40 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
                     .any(|a| a.repeat_agg != "identity")
         }
     };
-    if agg_active && scenario.pareto.epsilon == [0.0, 0.0] {
+    if agg_active && scenario.pareto.epsilon == [0.0, 0.0] && scenario.pareto.epsilon_auto.is_none()
+    {
         report.warnings.push(
             "Aggregation aktiv und pareto.epsilon=[0,0]; Produktion: ε kalibrieren oder strict bewusst"
                 .into(),
         );
     }
 
+    let mut forbidden_args = scenario.eval.forbidden_args.clone();
+    match &scenario.eval.invocation {
+        None => report.warnings.push(
+            "eval.invocation fehlt; Default mode=single_shot, calls_per_trial=1 angenommen".into(),
+        ),
+        Some(inv) => {
+            if inv.mode.to_ascii_lowercase() != "single_shot" {
+                report.errors.push(format!(
+                    "eval.invocation.mode={} — Pareo erwartet single_shot (keine Eval-eigene Suche über den Pareo-Suchraum)",
+                    inv.mode
+                ));
+            }
+            if inv.calls_per_trial != 1 {
+                report.errors.push(format!(
+                    "eval.invocation.calls_per_trial={} muss 1 sein (ein Trial = ein Eval-Aufruf)",
+                    inv.calls_per_trial
+                ));
+            }
+            forbidden_args.extend(inv.forbidden_args.iter().cloned());
+        }
+    }
     for arg in &scenario.eval.args {
-        for forbidden in &scenario.eval.forbidden_args {
+        for forbidden in &forbidden_args {
+            if forbidden.is_empty() {
+                continue;
+            }
             if arg == forbidden || arg.contains(forbidden) {
                 report.errors.push(format!(
                     "verbotenes Eval-Arg in Szenario: {arg} (Token {forbidden})"
@@ -940,6 +1061,24 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
 
     if scenario.space_version.is_empty() {
         report.errors.push("space_version fehlt".into());
+    }
+
+    match crate::sampler::SamplerRequest::parse(&scenario.sampler) {
+        None => report.errors.push(format!(
+            "unbekannter sampler {} (erlaubt: lhs, sobol, nsga2, auto)",
+            scenario.sampler
+        )),
+        Some(req) => {
+            let n = scenario.trials_per_shard();
+            let alg = req.resolve(n, scenario.sampler_threshold);
+            if req == crate::sampler::SamplerRequest::Nsga2
+                && alg != crate::sampler::SamplerAlgorithm::Nsga2
+            {
+                report.warnings.push(format!(
+                    "sampler=nsga2 braucht >=4 Trials/Shard (aktuell {n}); Fallback sobol"
+                ));
+            }
+        }
     }
 
     report
