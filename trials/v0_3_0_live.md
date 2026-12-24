@@ -33,5 +33,6 @@ Stand: 2026-12-24, Commit `1529277`, Tag `v0.3.0`.
   (außerhalb dieses Repos) und bringt ohne Producer keinen Nutzen.
 - **G25 Docker-Image:** nicht nötig. Der Toolchain-Cache ist live bestätigt
   (Build-Job 12 s mit Cache-Hit, inklusive Shard-Laufzeit ~14–15 s).
-- **G19 Live-Sampler-Run:** optional; Processor/Operator sind in Mock-/Integrationstests
-  deterministisch abgedeckt, der GA-Smoke bestätigt Packaging und Workflow mit Default `lhs`.
+- **G19 Live-Sampler-Run:** nachgeholt und bestätigt (zwei Runden gegen echtes Eval):
+  siehe [g19_g17_live.md](g19_g17_live.md) für `sobol`, `auto`→`nsga2`, Determinismus
+  und `pareto.epsilon_auto`.

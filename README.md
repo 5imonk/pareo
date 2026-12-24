@@ -22,6 +22,7 @@ Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-E
 | [trials/G20.md](trials/G20.md) | G20-Gate vor dem ersten produktiven Eval-GA |
 | [trials/g19_mock.md](trials/g19_mock.md) | G19-Mock-Benchmark `lhs` / `sobol` / `nsga2` bei Mini-Budget |
 | [trials/v0_3_0_live.md](trials/v0_3_0_live.md) | Live-Verifikation v0.3.0 (Mock-CI + Eval-GA-Smoke) |
+| [trials/g19_g17_live.md](trials/g19_g17_live.md) | Live-Verifikation G19-Sampler (`sobol`, `auto`→`nsga2`) + G17 `epsilon_auto` |
 | [trials/synth_nonstat_ci.md](trials/synth_nonstat_ci.md) | Vergleich der Live-Synth-Läufe, Entscheidung zu `fill_regions` |
 
 ## CLI
