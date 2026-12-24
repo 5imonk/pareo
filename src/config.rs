@@ -208,36 +208,6 @@ pub struct ObjectiveAgg {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EvalInvocation {
-    /// Eval-side mode. Production contract is `single_shot` (G26).
-    #[serde(default = "default_invocation_mode")]
-    pub mode: String,
-    /// Number of eval subprocess calls per Pareo trial; must be 1.
-    #[serde(default = "default_invocation_calls")]
-    pub calls_per_trial: u32,
-    /// Additional forbidden argv tokens merged with `eval.forbidden_args`.
-    #[serde(default)]
-    pub forbidden_args: Vec<String>,
-}
-
-fn default_invocation_mode() -> String {
-    "single_shot".into()
-}
-fn default_invocation_calls() -> u32 {
-    1
-}
-
-impl Default for EvalInvocation {
-    fn default() -> Self {
-        Self {
-            mode: default_invocation_mode(),
-            calls_per_trial: default_invocation_calls(),
-            forbidden_args: Vec::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvalConfig {
     #[serde(default)]
     pub binary: Option<String>,
@@ -253,18 +223,10 @@ pub struct EvalConfig {
     pub n_repeats: Option<u32>,
     #[serde(default)]
     pub identity: BTreeMap<String, String>,
-    #[serde(default = "default_forbidden_args")]
-    pub forbidden_args: Vec<String>,
-    #[serde(default)]
-    pub invocation: Option<EvalInvocation>,
 }
 
 fn default_csv() -> String {
     "summary.csv".into()
-}
-
-fn default_forbidden_args() -> Vec<String> {
-    vec!["--search".into(), "tpe".into(), "--search-mode".into()]
 }
 
 impl Default for EvalConfig {
@@ -277,8 +239,6 @@ impl Default for EvalConfig {
             repeat_rows: Some(RepeatRows::Aggregated),
             n_repeats: None,
             identity: BTreeMap::new(),
-            forbidden_args: default_forbidden_args(),
-            invocation: None,
         }
     }
 }
@@ -954,40 +914,6 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
             "Aggregation aktiv und pareto.epsilon=[0,0]; Produktion: ε kalibrieren oder strict bewusst"
                 .into(),
         );
-    }
-
-    let mut forbidden_args = scenario.eval.forbidden_args.clone();
-    match &scenario.eval.invocation {
-        None => report.warnings.push(
-            "eval.invocation fehlt; Default mode=single_shot, calls_per_trial=1 angenommen".into(),
-        ),
-        Some(inv) => {
-            if inv.mode.to_ascii_lowercase() != "single_shot" {
-                report.errors.push(format!(
-                    "eval.invocation.mode={} — Pareo erwartet single_shot (keine Eval-eigene Suche über den Pareo-Suchraum)",
-                    inv.mode
-                ));
-            }
-            if inv.calls_per_trial != 1 {
-                report.errors.push(format!(
-                    "eval.invocation.calls_per_trial={} muss 1 sein (ein Trial = ein Eval-Aufruf)",
-                    inv.calls_per_trial
-                ));
-            }
-            forbidden_args.extend(inv.forbidden_args.iter().cloned());
-        }
-    }
-    for arg in &scenario.eval.args {
-        for forbidden in &forbidden_args {
-            if forbidden.is_empty() {
-                continue;
-            }
-            if arg == forbidden || arg.contains(forbidden) {
-                report.errors.push(format!(
-                    "verbotenes Eval-Arg in Szenario: {arg} (Token {forbidden})"
-                ));
-            }
-        }
     }
 
     let timing = &scenario.eval_timing;

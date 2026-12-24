@@ -2,11 +2,11 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17) und `eval.invocation`-Schema (G26).
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19) und optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: Pareo ist auf beliebige Evals anwendbar, Vertrag sind nur zwei Zielspalten in der Eval-CSV.
 
 ## Kurz
 
-- Ruft z. B. `sdostream-clust-eval` auf, liest zwei Ziel-Spalten aus der Eval-CSV.
+- Ruft ein beliebiges Eval-Binary (z. B. `sdostream-clust-eval`) als Subprozess auf und liest zwei deklarierte Ziel-Spalten aus dessen CSV. Eval-Interna (Suche, Seeds, Aggregation) sind Sache des Anwenders.
 - **Merge** baut kumulative Front, Archiv und `next_regions.json` für die nächste Runde.
 - Kein zentrales Optuna/Ray-Storage; **Infrastruktur-First** (ephemere CI-Runs).
 - Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator manuell oder mit `scripts/run_until_stop.sh`, bis `stop_recommended=true`.
@@ -41,7 +41,7 @@ pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 
 - **Sampler (G19):** `sampler: lhs | sobol | nsga2 | auto` (Default `lhs`), `sampler_threshold` (Default `32`). `auto` nutzt Sobol bis einschließlich Schwellwert, darüber NSGA-II (mindestens 4 Trials/Shard); `nsga2` fällt unter 4 Trials/Shard mit Warnung auf Sobol zurück. Der effektive Sampler steht pro Shard in `shard_meta.json`. Deterministisch aus `scenario_seed`/`shard_seed`; Mock-Benchmark siehe [trials/g19_mock.md](trials/g19_mock.md). Bei Mini-Budget ist NSGA-II nicht automatisch besser als Sobol/LHS.
 - **ε-Kalibrierung (G17):** optional `pareto.epsilon_auto: { factor, min_trials, max? }`. Pro Merge wird aus den `ok`-Werten des Archivs vor der Runde `ε_i = min(factor × sample_std_i, max_i)` gesetzt, sobald `min_trials` (≥ 2, Default 5) erreicht ist; sonst gilt `pareto.epsilon` als Fallback. `merge_meta.json` loggt `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`. Default bleibt manuelles ε.
-- **Eval-Invokation (G26):** `eval.invocation` mit `mode: "single_shot"`, `calls_per_trial: 1` und optional `forbidden_args`. `validate-space` verweigert andere Modi/calls, prüft `eval.args` gegen `eval.forbidden_args` (Default `--search`, `tpe`, `--search-mode`) plus `invocation.forbidden_args` und warnt, wenn `invocation` fehlt. Pareo erkennt kein verstecktes TPE in der Blackbox — die Deklaration ist eine Betriebsvereinbarung.
+- **Eval-Vertrag (G26, geschlossen):** Pareo startet das konfigurierte Eval-Binary pro Trial mit den aufgelösten Parametern und liest zwei deklarierte Spalten aus der CSV (`eval.csv`, `eval.csv_columns`). Ob das Eval intern sucht, mehrere Seeds mittelt oder eine unbrauchbare Kennzahl liefert, ist Verantwortung des Anwenders; Pareo prüft keine Eval-Argumente auf Suchmodi und verlangt keine `eval.invocation`-Deklaration. Alte Szenarien mit `eval.invocation`/`eval.forbidden_args` bleiben ladbar (Felder werden ignoriert). Status quo Seeds: Eval-Seeds stehen typischerweise in `eval.args` (z. B. `--seed 0 --n-repeats 5`); Pareo steuert nur seine Proposal-RNG. Pareo-kontrollierte Seeds pro Eval-Einzellauf sind v2, nicht Teil von G26.
 
 ## Testen
 
@@ -49,7 +49,7 @@ pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 cargo test   # MockEvalBackend, ohne SDOstream
 ```
 
-CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/g26.rs` (`eval.invocation`/`forbidden_args`).
+CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/eval_contract.rs` (generischer Eval-Vertrag).
 
 ## Eval-GA, eine Runde pro Run
 
@@ -97,7 +97,7 @@ Remote-only. Play schreibt ein One-shot-Szenario nach `ci/scenarios/<name>.json`
 
 One-shot-Vertrag: `--flat-summary`, genau ein `--file`, zwei CSV-Spalten aus `summary.csv` (`eval.csv_columns` = die Objective-Namen). Kein `--search`, kein `--experiment`, kein `--glob`. `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`. Qualitätsspalten sind Seed-Median, `elapsed_s` ist Seed-Mittel. `--compute-ts false`, außer ein Objective braucht `ts`.
 
-Zusätzlich schreibt das Dashboard die v1.1-Felder: `sampler` (`lhs` Default, `sobol`, `nsga2`, `auto`), `sampler_threshold` (Default 32), immer `eval.invocation: { "mode": "single_shot", "calls_per_trial": 1 }` und optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`). Manuelles `pareto.epsilon` bleibt als Fallback erhalten. Referenz-Smoke-Szenario aus dem Dashboard: [`ci/scenarios/dashboard_v030_smoke.json`](ci/scenarios/dashboard_v030_smoke.json).
+Zusätzlich schreibt das Dashboard die v1.1-Felder: `sampler` (`lhs` Default, `sobol`, `nsga2`, `auto`), `sampler_threshold` (Default 32) und optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`). Manuelles `pareto.epsilon` bleibt als Fallback erhalten. Aktuell noch geschriebenes `eval.invocation` wird von Pareo ignoriert (G26 geschlossen). Referenz-Smoke-Szenario aus dem Dashboard: [`ci/scenarios/dashboard_v030_smoke.json`](ci/scenarios/dashboard_v030_smoke.json).
 
 `#pareo` erlaubt als Objectives Qualitäts-KPIs, `elapsed_s`, `ts`, sowie die Hyperparameter-Spalten `target_sampling_rate` (Label `rate`) und `k`. Sense-Default für `k` und `rate` ist `min`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein; sonst lehnt Play ab. Der Pareo-Kern bleibt namensunabhängig: jede in `summary.csv` deklarierte Spalte ist gültig.
 

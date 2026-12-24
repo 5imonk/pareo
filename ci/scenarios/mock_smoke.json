@@ -22,11 +22,7 @@
     "csv_columns": ["f1", "f2"],
     "repeat_rows": "aggregated",
     "n_repeats": 1,
-    "args": [],
-    "invocation": {
-      "mode": "single_shot",
-      "calls_per_trial": 1
-    }
+    "args": []
   },
   "repeat_aggregation": {
     "source": "eval",

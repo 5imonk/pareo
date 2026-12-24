@@ -50,11 +50,7 @@
       "f1",
       "f2"
     ],
-    "repeat_rows": "aggregated",
-    "invocation": {
-      "mode": "single_shot",
-      "calls_per_trial": 1
-    }
+    "repeat_rows": "aggregated"
   },
   "repeat_aggregation": {
     "source": "eval",

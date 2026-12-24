@@ -48,11 +48,7 @@
       "0",
       "--n-repeats",
       "5"
-    ],
-    "invocation": {
-      "mode": "single_shot",
-      "calls_per_trial": 1
-    }
+    ]
   },
   "repeat_aggregation": {
     "source": "eval",

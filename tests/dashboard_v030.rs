@@ -10,14 +10,6 @@ fn dashboard_v030_smoke_fixture_is_compatible() {
     assert_eq!(scenario.sampler, "auto");
     assert_eq!(scenario.sampler_threshold, 8);
 
-    let invocation = scenario
-        .eval
-        .invocation
-        .as_ref()
-        .expect("dashboard writes eval.invocation");
-    assert_eq!(invocation.mode, "single_shot");
-    assert_eq!(invocation.calls_per_trial, 1);
-
     let auto = scenario
         .pareto
         .epsilon_auto
@@ -30,12 +22,4 @@ fn dashboard_v030_smoke_fixture_is_compatible() {
 
     let report = validate_scenario(&scenario);
     assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
-    assert!(
-        !report
-            .warnings
-            .iter()
-            .any(|w| w.contains("eval.invocation")),
-        "unexpected invocation warning: {:?}",
-        report.warnings
-    );
 }

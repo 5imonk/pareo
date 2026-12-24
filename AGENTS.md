@@ -4,10 +4,10 @@ Kurzer Kontext für Agenten und Beiträge in diesem Ordner.
 
 ## Was das Tool tut
 
-`pareo` ist ein eigenständiges Rust-Tool (eigenes Repo, wie `mtree`), das ein Eval-CLI (primär `sdostream-clust-eval` aus `sdo-eval`) als **Blackbox-Subprozess** aufruft und eine mehrstufige, **regionsbasierte Pareto-Suche** fährt.
+`pareo` ist ein eigenständiges Rust-Tool (eigenes Repo, wie `mtree`), das ein beliebiges Eval-CLI (z. B. `sdostream-clust-eval` aus `sdo-eval`) als **Blackbox-Subprozess** aufruft und eine mehrstufige, **regionsbasierte Pareto-Suche** fährt.
 
 - Genau **zwei KPIs** gleichzeitig; Namen und `min`/`max` kommen von außen. Der Kern ist **nicht** an `target_sampling_rate`, `ami` o. Ä. gebunden.
-- KPI-Werte kommen aus der **Eval-CSV** (nach Seed-Aggregation). v1: keine `derived`-Sonderfälle im Core.
+- KPI-Werte kommen aus der **Eval-CSV** (zwei deklarierte Zielspalten; optional Seed-Aggregation). Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung. v1: keine `derived`-Sonderfälle im Core.
 - Ergebnis: **kumulative** Pareto-Front + Round-Delta; keine Skalarwertung.
 
 Ausführlich: `KONZEPT.md` (Gaps **§14.2** inkl. G21–G26; Challenge **§14.7**; Infrastruktur **§10.0 / §14.8**; Archive **§10.2 / G12**; ε **§7.1 / G17**; Latenz **§5.4 / G16**; GA-Build **§10.1 / G15**).
@@ -64,24 +64,23 @@ pareo/
 | `pareto.epsilon` | Laumanns additive ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1); gegenseitige ε-Dominanz → ein Repräsentant |
 | `pareto.epsilon_auto` | Optional v1.1 (G17): `ε_i = min(factor × Archiv-Sample-Std_i, max_i)` ab `min_trials` ok-Trials vor der Runde; sonst manuelles `epsilon`; `merge_meta` loggt `pareto_epsilon`/`epsilon_auto_active`/`epsilon_auto_std` |
 | `sampler` / `sampler_threshold` | G19: `lhs` (Default) \| `sobol` \| `nsga2` \| `auto`; `auto` = Sobol bis inkl. Schwellwert (Default 32), darüber NSGA-II (≥4 Trials/Shard); `nsga2` <4 fällt auf Sobol zurück; effektiver Sampler in `shard_meta.json` |
-| `eval.invocation` (G26) | Deklariert `mode=single_shot`, `calls_per_trial=1`, `forbidden_args`; `validate-space` prüft `eval.args` gegen Default-Liste (`--search`, `tpe`, `--search-mode`) + `forbidden_args`; fehlende invocation → Warnung |
+| Eval-Vertrag (G26 geschlossen) | Beliebiges Eval-Binary; Vertrag nur zwei deklarierte CSV-Zielspalten pro Trial. Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung; keine `eval.invocation`-/`forbidden_args`-Prüfung |
 | `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
-| Eval Blackbox (G26) | Pareo prüft nur **deklarierte** Eval-Args/`eval.invocation` im Szenario — kein Erkennen internen TPE |
 | Toolchain-Cache (G25) | `build-eval-toolchain` cached `dist/` unter `eval-toolchain-v1-<os>-<arch>-<sha256(repos-shas)>`; bei Hit kein Cross-Repo-Checkout/Build; Shards laden weiter Artifact |
 
 ## Wie testen
 
-- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, G26 `eval.invocation`. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
+- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, generischer Eval-Vertrag. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
 - **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7).
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten
 
-- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, `eval.invocation`, `eval.forbidden_args`, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
+- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Legacy `eval.invocation`/`eval.forbidden_args` werden ignoriert, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
 - CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
 - GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true`
 - GA-Workflow + Szenario unter `ci/scenarios/`
-- Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, `eval.invocation`, optional `pareto.epsilon_auto` (Fixtures: `ci/scenarios/dashboard_v030_smoke.json`). Der Kern bleibt namensunabhängig.
+- Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, optional `pareto.epsilon_auto` (Fixture: `ci/scenarios/dashboard_v030_smoke.json`; Legacy `eval.invocation` wird ignoriert). Der Kern bleibt namensunabhängig.
 
 ## Nicht in diesem Repo
 
