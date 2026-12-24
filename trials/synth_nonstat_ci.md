@@ -38,3 +38,13 @@ Daten liegen lokal unter `out/remote/<run-id>/` (nicht versioniert), abholbar pe
 - Dauer `build-eval-toolchain`: vorher 47–51 s pro Runde, jetzt 13 s (Runde 0) bzw. 6–9 s (Folgerunden).
 - Ergebnis: **128/128 `ok`** (4 Regionen je Runde), HV 0.9512 → 1.0381 → 1.0742 → 1.0742, Stopp `max_rounds` + `max_evals`, 10 nicht-dominierte Punkte, bestes `h_ami` 0.9288, schnellstes `elapsed_s` 0.091.
 - `scale_delta=0.0`, `timeout_fraction=0.0`, `incomplete_round=false`; pro Runde eine eigene `run_id`, in `next_regions.json` bleibt `run_id` leer.
+
+## Auto-Trials-Wiederholung (`v0.2.0`, `19d0468`)
+
+Szenario `ci/scenarios/synth_nonstat_auto_ci.json`: gleiche Suche wie `synth_nonstat_ci`, aber `trials_per_shard_mode=auto`, `expected_trial_elapsed_s=2`, `shard_wall_budget_s=20`, `auto_trials_safety=0.85`, `use_archive_p95_after_round=1`, max. 2 Runden.
+
+- Runs `51455684646` → `51456043764`, beide `success`.
+- Runde 0: geplant **8 Trials/Shard** (`floor(0.85 × 20 / 2) = 8`), tatsächlich **30/32 `ok`**. Shard 1 stoppte nach 6 Trials regulär: 18.74 s gemessen + 2 s Prognose > 20 s Budget (kein Fehler/Timeout).
+- Runde 1: Archiv-`p95(pareo_elapsed_s) = 3.6726 s` → geplant **4 Trials/Shard** (`floor(0.85 × 20 / 3.6726) = 4`), tatsächlich **16/16 `ok`**.
+- Ergebnis: 46/46 Archiv-Trials `ok`, HV `0.9527 → 1.0033`, Stopp `max_rounds`, `incomplete_round=false`, `missing_shards=[]`, `timeout_fraction=0.0`; `run_id` pro Runde neu.
+- `build-eval-toolchain` mit Cache-Hit in ~8 s pro Runde.
