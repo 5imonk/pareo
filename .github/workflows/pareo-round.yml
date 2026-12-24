@@ -144,8 +144,96 @@ jobs:
           path: target/release/pareo
           retention-days: 14
 
+  prepare-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      data_sha: ${{ steps.meta.outputs.data_sha }}
+      need_external: ${{ steps.meta.outputs.need_external }}
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 5imonk/sdo-data
+          ref: ${{ inputs.data_ref }}
+          path: data
+          token: ${{ secrets.DATA_TOKEN || github.token }}
+      - name: Resolve dataset cuts
+        id: meta
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          data_sha=$(git -C data rev-parse HEAD)
+          python3 scripts/ci_prepare_data.py describe \
+            --scenario "ci/scenarios/${SCENARIO}" \
+            --data-dir data
+          {
+            echo "data_sha=${data_sha}"
+            echo "artifact_name=pareo-data-${data_sha}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore cached external cuts
+        id: cache
+        if: steps.meta.outputs.need_external == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/external
+            data/cache
+          key: sdo-data-cuts-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.data_sha }}-${{ steps.meta.outputs.providers_key }}
+      - name: Fetch missing external cuts
+        if: steps.meta.outputs.need_external == 'true'
+        working-directory: data
+        env:
+          PROVIDERS: ${{ steps.meta.outputs.providers }}
+          PATHS: ${{ steps.meta.outputs.paths }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for path in ${PATHS}; do
+            if [[ ! -f "${path}" ]]; then
+              missing=1
+            fi
+          done
+          if [[ "${missing}" == 1 ]]; then
+            python3 providers/fetch.py ${PROVIDERS}
+          fi
+      - name: Check dataset files
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_prepare_data.py check \
+            --scenario "ci/scenarios/${SCENARIO}" \
+            --data-dir data
+      - name: Save external cuts cache
+        if: steps.meta.outputs.need_external == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/external
+            data/cache
+          key: sdo-data-cuts-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.data_sha }}-${{ steps.meta.outputs.providers_key }}
+      - name: Stage required cuts
+        if: steps.meta.outputs.need_external == 'true'
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_prepare_data.py stage \
+            --scenario "ci/scenarios/${SCENARIO}" \
+            --data-dir data \
+            --out cuts
+      - uses: actions/upload-artifact@v4
+        if: steps.meta.outputs.need_external == 'true'
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: cuts
+          retention-days: 14
+
   plan:
-    needs: [build-eval-toolchain, build-pareo]
+    needs: [build-eval-toolchain, build-pareo, prepare-data]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -164,6 +252,19 @@ jobs:
           ref: ${{ inputs.data_ref }}
           path: data
           token: ${{ secrets.DATA_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        if: needs.prepare-data.outputs.need_external == 'true'
+        with:
+          name: ${{ needs.prepare-data.outputs.artifact_name }}
+          path: data
+      - name: Check dataset files
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_prepare_data.py check \
+            --scenario "ci/scenarios/${SCENARIO}" \
+            --data-dir data
       - name: Restore prior state
         if: inputs.round_index != '0'
         env:
@@ -199,7 +300,7 @@ jobs:
           set -euo pipefail
           chmod +x bin/pareo
           mkdir -p out
-          data_sha=$(git -C data rev-parse HEAD)
+          data_sha="${{ needs.prepare-data.outputs.data_sha }}"
           python3 scripts/ci_prepare_eval_scenario.py \
             "ci/scenarios/${SCENARIO}" \
             /tmp/pareo-scenario.json \
@@ -224,7 +325,7 @@ jobs:
           retention-days: 14
 
   shard:
-    needs: [build-eval-toolchain, build-pareo, plan]
+    needs: [build-eval-toolchain, build-pareo, prepare-data, plan]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -251,6 +352,11 @@ jobs:
           ref: ${{ inputs.data_ref }}
           path: data
           token: ${{ secrets.DATA_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        if: needs.prepare-data.outputs.need_external == 'true'
+        with:
+          name: ${{ needs.prepare-data.outputs.artifact_name }}
+          path: data
       - name: Run shard
         env:
           SCENARIO: ${{ inputs.scenario }}
@@ -258,7 +364,10 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x bin/pareo eval-toolchain/sdostream-clust-eval
-          data_sha=$(git -C data rev-parse HEAD)
+          python3 scripts/ci_prepare_data.py check \
+            --scenario "ci/scenarios/${SCENARIO}" \
+            --data-dir data
+          data_sha="${{ needs.prepare-data.outputs.data_sha }}"
           python3 scripts/ci_prepare_eval_scenario.py \
             "ci/scenarios/${SCENARIO}" \
             /tmp/pareo-scenario.json \
@@ -274,7 +383,7 @@ jobs:
           retention-days: 14
 
   merge:
-    needs: [build-eval-toolchain, build-pareo, plan, shard]
+    needs: [build-eval-toolchain, build-pareo, prepare-data, plan, shard]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -314,7 +423,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x bin/pareo
-          data_sha=$(git -C data rev-parse HEAD)
+          data_sha="${{ needs.prepare-data.outputs.data_sha }}"
           python3 scripts/ci_prepare_eval_scenario.py \
             "ci/scenarios/${SCENARIO}" \
             /tmp/pareo-scenario.json \

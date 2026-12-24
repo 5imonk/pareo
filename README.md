@@ -35,7 +35,7 @@ pareo merge-round   --scenario … --out-dir out --round-index 0 --mock-eval
 pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 ```
 
-`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik. `run-local --rounds N` fährt mehrere Runden in einem Prozess und beendet vorzeitig bei `stop_recommended=true`. `validate-space` prüft Schema/Aggregatoren/Fingerprint/Timing; `--probe` (mit `--mock-eval` oder echtem Binary) fährt zusätzlich einen Mini-Eval.
+`MOCK_EVAL=1` wirkt wie `--mock-eval`. Lokal spiegelt `out/` die GA-Semantik. `run-local --rounds N` fährt mehrere Runden in einem Prozess und beendet vorzeitig bei `stop_recommended=true`. `validate-space` prüft Schema/Aggregatoren/Fingerprint/Timing und, ohne Mock, die deklarierte `dataset.rel_path`-Datei; `--probe` (mit `--mock-eval` oder echtem Binary) fährt zusätzlich einen Mini-Eval.
 
 ### Szenario-Optionen (v1.1)
 
@@ -47,6 +47,7 @@ pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 
 ```bash
 cargo test   # MockEvalBackend, ohne SDOstream
+python3 tests/test_ci_prepare_data.py   # Cut→Provider über Fixture-Manifest
 ```
 
 CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/eval_contract.rs` (generischer Eval-Vertrag).
@@ -81,7 +82,7 @@ scripts/run_until_stop.sh synth_nonstat_ci.json --ref main --start-round 2 --pri
 
 Der Wrapper bricht bei fehlgeschlagenem Workflow-Run oder fehlendem Artifact ab, liest `stop_recommended`/`stop_reasons` aus `merge_meta.json` und respektiert bei `stop_recommended=true` einen Stopp (Fortsetzen nur mit `--ignore-stop`). `--dry-run` zeigt die geplanten Dispatches. `trials_per_shard_mode: auto` berechnet `trials_per_shard = max(1, floor(auto_trials_safety × shard_wall_budget_s / t_eff))` aus `expected_trial_elapsed_s` bzw. ab `use_archive_p95_after_round` aus dem Archiv-`p95(elapsed_s)` (§5.4); `fill_regions` ist per Default `false`.
 
-Der Workflow baut `sdostream-clust-eval` einmal pro Toolchain-SHA (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`) und cached `dist/` per `actions/cache`; bei Cache-Hit entfallen Cross-Repo-Checkouts und Build, die Shards laden das versionierte Artifact. Er checkt `sdo-data` aus und setzt Binary- und Datenpfade absolut. Die Shard-Matrix folgt `n_regions` aus dem Plan; Shard-Jobs haben 350 Minuten Timeout. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
+Der Workflow baut `sdostream-clust-eval` einmal pro Toolchain-SHA (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`) und cached `dist/` per `actions/cache`; bei Cache-Hit entfallen Cross-Repo-Checkouts und Build, die Shards laden das versionierte Artifact. Parallel materialisiert `prepare-data` das Szenario-Dataset: Checkout von `sdo-data`, bei `external/…` Fetch nur der benötigten Provider über `providers/fetch.py`, Cache der Cuts, Artifact nur der benötigten Dateien. Committed Streams unter `synthetic/`, `real/` und `example/` brauchen keinen Fetch. Binary- und Datenpfade setzt `scripts/ci_prepare_eval_scenario.py` absolut. Fehlt die Datei, bricht der Job ab. Die Shard-Matrix folgt `n_regions` aus dem Plan; Shard-Jobs haben 350 Minuten Timeout. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 
 Fertige Runs kommen mit `scripts/pull_ci.sh <run-id> [round-index]` nach `out/remote/<run-id>/`. Default-Runde ist `0`. Dort liegen `global/pareto_front_latest.csv`, `global/archive.csv` und `round-<k>/merge_meta.json`.
 

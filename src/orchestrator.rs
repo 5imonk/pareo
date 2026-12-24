@@ -1,4 +1,4 @@
-use crate::config::{require_valid, HvScale, Scenario, ValidationReport};
+use crate::config::{require_dataset_file, require_valid, HvScale, Scenario, ValidationReport};
 use crate::eval_client::{
     mock_requested, trial_work_dir, EvalBackend, EvalOutcome, SubprocessEval,
 };
@@ -148,6 +148,11 @@ pub fn validate_space(scenario_path: &Path, probe: bool, mock: bool) -> Result<V
         report.errors.push(
             "dataset_fingerprint fehlt: data_repo_sha/content_sha256 setzen (lokal Datei auflösbar?)".into(),
         );
+    }
+    if !mock {
+        if let Err(e) = require_dataset_file(&scenario, scenario_path) {
+            report.errors.push(e.to_string());
+        }
     }
     if probe {
         let n_search = n_search_dims(&scenario.space.specs);
@@ -401,6 +406,9 @@ pub fn run_shard(
         scenario.scenario_seed = s;
     }
     require_valid(&scenario)?;
+    if !mock_requested(mock) {
+        require_dataset_file(&scenario, scenario_path)?;
+    }
     let paths = Paths::new(out_dir);
     let plan_path = paths.plan(round_index);
     if !plan_path.exists() {

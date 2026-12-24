@@ -1,0 +1,40 @@
+[providers.sesame]
+task = "cluster"
+
+[[providers.sesame.files]]
+id = "covertype"
+output = "external/covertype.arff"
+
+[[providers.sesame.files]]
+id = "insects"
+output = "external/insects.arff"
+
+[providers.rialto]
+task = "cluster"
+
+[[providers.rialto.files]]
+id = "rialto"
+role = "data"
+output = "external/rialto.arff"
+
+[[providers.rialto.files]]
+id = "rialto"
+role = "labels"
+output = "external/rialto.arff"
+
+[providers.skab]
+task = "outlier"
+
+[[providers.skab.files]]
+path = "data/valve1/0.csv"
+output = "external/skab/valve1_0.arff"
+
+[[providers.skab.files]]
+path = "data/other/1.csv"
+output = "external/skab/other_1.arff"
+
+[providers.smd]
+task = "outlier"
+
+[[providers.smd.files]]
+output = "external/smd/machine_1_1.arff"

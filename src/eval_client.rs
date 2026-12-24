@@ -3,6 +3,7 @@ use crate::config::{RepeatRows, Scenario};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -110,9 +111,10 @@ fn run_subprocess(
         match child.try_wait()? {
             Some(status) => {
                 let elapsed_s = start.elapsed().as_secs_f64();
+                let stderr = read_child_stderr(&mut child);
                 if !status.success() {
                     return Ok(EvalOutcome::EvalError {
-                        reason: format!("exit {}", status.code().unwrap_or(-1)),
+                        reason: eval_exit_reason(status.code(), &stderr),
                         elapsed_s,
                     });
                 }
@@ -120,6 +122,26 @@ fn run_subprocess(
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
+    }
+}
+
+fn read_child_stderr(child: &mut std::process::Child) -> Vec<u8> {
+    let mut buf = Vec::new();
+    if let Some(mut err) = child.stderr.take() {
+        let _ = err.read_to_end(&mut buf);
+    }
+    if let Some(mut out) = child.stdout.take() {
+        let _ = std::io::copy(&mut out, &mut std::io::sink());
+    }
+    buf
+}
+
+fn eval_exit_reason(code: Option<i32>, stderr: &[u8]) -> String {
+    let code = code.unwrap_or(-1);
+    let text = String::from_utf8_lossy(stderr);
+    match text.lines().map(str::trim).find(|line| !line.is_empty()) {
+        Some(line) => format!("exit {code}: {line}"),
+        None => format!("exit {code}"),
     }
 }
 

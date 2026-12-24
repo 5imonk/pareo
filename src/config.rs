@@ -700,31 +700,54 @@ impl Scenario {
     }
 }
 
-fn local_dataset_sha256(scenario: &Scenario, scenario_path: &Path) -> Option<String> {
-    let rel = scenario.dataset.rel_path.as_ref()?;
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let mut data_dir: Option<PathBuf> = None;
+fn eval_data_dir(scenario: &Scenario) -> Option<PathBuf> {
     let args = &scenario.eval.args;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--data-dir" && i + 1 < args.len() {
-            data_dir = Some(PathBuf::from(&args[i + 1]));
-            break;
+            return Some(PathBuf::from(&args[i + 1]));
         }
         if let Some(rest) = args[i].strip_prefix("--data-dir=") {
-            data_dir = Some(PathBuf::from(rest));
-            break;
+            return Some(PathBuf::from(rest));
         }
         i += 1;
     }
-    if let Some(d) = data_dir {
+    None
+}
+
+pub fn resolve_dataset_file(scenario: &Scenario, scenario_path: &Path) -> Option<PathBuf> {
+    let rel = scenario.dataset.rel_path.as_ref()?;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(d) = eval_data_dir(scenario) {
         candidates.push(d.join(rel));
     }
     candidates.push(PathBuf::from(rel));
     if let Some(parent) = scenario_path.parent() {
         candidates.push(parent.join(rel));
     }
-    let path = candidates.into_iter().find(|p| p.is_file())?;
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn require_dataset_file(scenario: &Scenario, scenario_path: &Path) -> Result<()> {
+    let Some(rel) = scenario
+        .dataset
+        .rel_path
+        .as_deref()
+        .filter(|rel| !rel.is_empty())
+    else {
+        return Ok(());
+    };
+    if resolve_dataset_file(scenario, scenario_path).is_some() {
+        return Ok(());
+    }
+    let data_dir = eval_data_dir(scenario)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| ".".into());
+    bail!("Dataset-Datei fehlt: {data_dir}/{rel}")
+}
+
+fn local_dataset_sha256(scenario: &Scenario, scenario_path: &Path) -> Option<String> {
+    let path = resolve_dataset_file(scenario, scenario_path)?;
     let bytes = fs::read(&path).ok()?;
     let digest = Sha256::digest(&bytes);
     Some(format!("{:x}", digest))

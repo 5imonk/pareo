@@ -32,6 +32,7 @@ pareo/
 │   ├── orchestrator.rs
 │   └── config.rs
 ├── ci/scenarios/         # Szenarien; Dashboard `#pareo` schreibt hierher
+├── scripts/              # CI-Helfer: Szenario-Pfade, Dataset-Cuts, Run-Until-Stop
 ├── trials/
 └── out/                  # global/archive, round-<k>/…
 ```
@@ -67,11 +68,12 @@ pareo/
 | Eval-Vertrag (G26 geschlossen) | Beliebiges Eval-Binary; Vertrag nur zwei deklarierte CSV-Zielspalten pro Trial. Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung; keine `eval.invocation`-/`forbidden_args`-Prüfung |
 | `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
 | Toolchain-Cache (G25) | `build-eval-toolchain` cached `dist/` unter `eval-toolchain-v1-<os>-<arch>-<sha256(repos-shas)>`; bei Hit kein Cross-Repo-Checkout/Build; Shards laden weiter Artifact |
+| External-Cuts | `prepare-data` mapped `external/…` über `sdo-data` `providers/manifest.toml`, fetched nur benötigte Provider, cached `sdo-data-cuts-v1-…` und gibt nur die Cut-Dateien an Plan/Shards. Fehlende `dataset.rel_path`-Datei ist Setup-Fehler in `validate-space` / `run-shard` |
 
 ## Wie testen
 
 - **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, generischer Eval-Vertrag. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
-- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7).
+- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7). Python: `python3 tests/test_ci_prepare_data.py` für die Cut→Provider-Auflösung.
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten
@@ -79,7 +81,7 @@ pareo/
 - CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Legacy `eval.invocation`/`eval.forbidden_args` werden ignoriert, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
 - CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
 - GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true`
-- GA-Workflow + Szenario unter `ci/scenarios/`
+- GA-Workflow + Szenario unter `ci/scenarios/`; Eval-GA `prepare-data` für `sdo-data`-Checkout und gitignored `external/`-Cuts
 - Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, optional `pareto.epsilon_auto` (Fixture: `ci/scenarios/dashboard_v030_smoke.json`; Legacy `eval.invocation` wird ignoriert). Der Kern bleibt namensunabhängig.
 
 ## Nicht in diesem Repo

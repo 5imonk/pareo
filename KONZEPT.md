@@ -659,7 +659,7 @@ pareo/
 
 **CLI (Skizze):** `--objective name:sense`, `--max-regions`, `--trials-per-shard`, `--explore-fraction`, Score-Gewichte, `--aggregator`, `--seed`, `--mock-eval`.
 
-**Subprozess-Parsing:** Szenario deklariert `eval.csv`, `eval.csv_columns`, `eval.repeat_rows`. Exit-Code ≠ 0 → `eval_error`.
+**Subprozess-Parsing:** Szenario deklariert `eval.csv`, `eval.csv_columns`, `eval.repeat_rows`. Exit-Code ≠ 0 → `eval_error`; `error_reason` enthält den Exit-Code und die erste Stderr-Zeile, falls vorhanden.
 
 **`trials.csv`-Pflichtspalten (G10, v1):** `run_id`, `round_index`, `region_id`, `lineage_id`, `shard_index`, `param_hash`, `status`, beide Ziel-Spalten, `elapsed_s`, `scenario_name`, `space_version`, `dataset_fingerprint`, `pareo_version` (Cargo-Version oder `git describe`), `scenario_seed`. Heißt ein Objective `elapsed_s`, steht die Pareo-Walltime in `pareo_elapsed_s`, damit die Spalten eindeutig bleiben. Optional: `eval_git_sha`, `pareo_git_sha`, `workflow_run_id`, `shard_seed`, `setup_elapsed_s`, `eval_elapsed_s` (Setup vs. reiner Eval-Zeit; empfohlen für G16/G25-Kalibrierung).
 
@@ -696,10 +696,12 @@ Pareo ist **primär** für die Art Parallelität und Zustandslosigkeit ausgelegt
 
 Pareo folgt dem etablierten Muster aus `sdo-eval` und packt große Daten **nicht** in eigene Artifacts:
 
-- **Daten-Repo** (z. B. `5imonk/sdo-data` oder ein lokales Äquivalent) wird im Shard-Job über `actions/checkout` ausgecheckt, typisch unter `$GITHUB_WORKSPACE/data` (Token `DATA_TOKEN || github.token`).
+- **Daten-Repo** (z. B. `5imonk/sdo-data` oder ein lokales Äquivalent) wird im Job `prepare-data` und in den Shard-Jobs über `actions/checkout` ausgecheckt, typisch unter `$GITHUB_WORKSPACE/data` (Token `DATA_TOKEN || github.token`).
 - Das Szenario referenziert **relative Pfade** in diesen ausgecheckten Tree (z. B. `--file external/rialto.arff`, `--data-dir .../data`, `--cut synthetic/...`). Pareo reicht diese Pfade unverändert an das Eval-Binary weiter.
-- **`dataset_fingerprint`** (kanonisch, §14.5): `{data_repo_sha|content_sha256}:{normalized_rel_path}[:{dataset_id}]`. Der Pfad allein reicht nicht (gleicher Pfad, anderer Inhalt). Der Pfad dient der Anzeige; der Hash trägt SHA bzw. Content-Hash.
-- **Daten-Cache:** Bei wiederholtem Shard-Start für denselben Data-Ref kann `actions/cache` auf den ausgecheckten Data-Tree angewendet werden; der Checkout bleibt die autoritative Quelle.
+- Committed Streams unter `synthetic/`, `real/` und `example/` liegen im Checkout. Gitignored Cuts unter `external/` entstehen erst durch `python3 providers/fetch.py` im Datenbaum. `prepare-data` mapped `dataset.rel_path` / `--file` über `data/providers/manifest.toml` auf Provider-Ids und fetched nur diese Provider.
+- **`dataset_fingerprint`** (kanonisch, §14.5): `{data_repo_sha|content_sha256}:{normalized_rel_path}[:{dataset_id}]`. Der Pfad allein reicht nicht (gleicher Pfad, anderer Inhalt). Der Pfad dient der Anzeige; der Hash trägt SHA bzw. Content-Hash. Für gefetchte Cuts bleibt der Fingerprint `data_repo_sha:rel_path`, weil das Manifest im Daten-SHA die Cut-Rezeptur festlegt.
+- **Daten-Cache:** `prepare-data` cached `data/external` und `data/cache` unter `sdo-data-cuts-v1-<os>-<arch>-<data_sha>-<providers>`. Bei Hit entfällt der Fetch. Nur die benötigten Cut-Dateien gehen als Artifact `pareo-data-<data_sha>` an Plan und Shards; der volle Datenbaum wird nicht gepackt. Der Checkout bleibt die autoritative Quelle für committed Streams.
+- Fehlt die deklarierte Datei nach Checkout/Fetch, brechen `prepare-data`, `validate-space` und `run-shard` ab. Eine fehlende Pflichtdatei ist ein Setup-Fehler, kein stiller `eval_error` über die ganze Matrix.
 
 #### Portabilität (später, nicht v1-Spec)
 
@@ -709,13 +711,15 @@ Gleiches **Modell B** lässt sich auf **GitLab CI Matrix**, **Buildkite**, **Slu
 
 Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15, §10.1).
 
-**Job-Kette (Eval-Workflow):** `build-eval-toolchain` → `build-pareo` → `shard` (Matrix) → `merge`.
+**Job-Kette (Eval-Workflow):** `build-eval-toolchain` ∥ `build-pareo` ∥ `prepare-data` → `plan` → `shard` (Matrix) → `merge`.
 
 | Job | Aufgabe |
 |-----|---------|
 | `build-eval-toolchain` | Toolchain-SHAs auflösen, `dist/` per `actions/cache` (`eval-toolchain-v1-<os>-<arch>-<cache_key>`) laden; nur bei Miss Checkout `sdo-eval`, `sdo`, `mtree` + Release-Build; Upload Artifact **`eval-toolchain-<cache_key>`** |
 | `build-pareo` | Checkout **dieses** Repo; `cargo build --release`; Upload **`pareo-<pareo_sha>`** |
-| `shard` | Nur Download beider Artifacts + Lauf **`pareo run-shard`** (Eval dominiert Laufzeit). Job-`timeout-minutes` **>** Szenario `shard_wall_budget_s` + Puffer (§5.4). |
+| `prepare-data` | `sdo-data` auschecken; committed Cuts prüfen; bei `external/…` Provider aus `manifest.toml` auflösen, Cuts cachen/fetchen und nur die benötigten Dateien als **`pareo-data-<data_sha>`** hochladen |
+| `plan` | State laden, Dataset-Datei prüfen, **`pareo plan-round`**; Artifact `pareo-plan-<k>` |
+| `shard` | Download von `pareo`, Toolchain, Plan und ggf. Cut-Artifact + Lauf **`pareo run-shard`** (Eval dominiert Laufzeit). Job-`timeout-minutes` **>** Szenario `shard_wall_budget_s` + Puffer (§5.4). |
 | `merge` | Shard-CSVs, **`pareo merge-round`**; Upload `pareo-state-round-<k>` **und** `pareo-archive-<scenario_slug>` (G12, §10.2) |
 
 `cache_key` für Eval: Hash aus den eingecheckten Git-SHAs (und ggf. Rust-Toolchain) von `sdo-eval`, `sdo`, `mtree` — Rebuild nur bei Dependency-Wechsel. **v1.1 (G25):** `actions/cache` auf dem Build-Job speichert `dist/` unter dem versionierten Key `eval-toolchain-v1-<os>-<arch>-<cache_key>`; bei Cache-Hit entfallen Cross-Repo-Checkouts und Release-Build, das Artifact bleibt die Schnittstelle für Shards.
@@ -728,7 +732,8 @@ Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15
 
 | Artifact | Inhalt (min.) | Wann neu |
 |----------|----------------|----------|
-| `eval-toolchain-*` | `sdostream-clust-eval` Binary, Metadaten `eval_git_sha` (Repos + SHAs), Hinweis auf `sdo-data` (Pfad oder separater Download); **`sdo-data` wird nicht ins Artifact gepackt** (zu groß) – Shards laden Daten separat über Szenario-Pfad oder `sdo-data`-Artifact | `cache_key` ändert sich |
+| `eval-toolchain-*` | `sdostream-clust-eval` Binary, Metadaten `eval_git_sha` (Repos + SHAs), Hinweis auf `sdo-data` (Pfad oder separater Download); **der volle `sdo-data`-Baum wird nicht ins Artifact gepackt** (zu groß) – Shards checken committed Streams aus und laden bei `external/…` nur die benötigten Cuts als `pareo-data-<data_sha>` | `cache_key` ändert sich |
+| `pareo-data-<data_sha>` | Nur die vom Szenario benötigten gitignored Cut-Dateien unter `external/…` | `data_sha` oder Szenario-Pfad ändert sich |
 | `pareo-*` | `pareo` Binary, `pareo_git_sha`, `pareo_version` | Jeder Commit auf dem Workflow-`ref` |
 
 **Shard-Job:** beide Artifacts laden; `PATH` oder Szenario-Feld `eval.binary` zeigt auf entpacktes Eval-Binary. **`trials.csv`** trägt `eval_git_sha` / `pareo_git_sha` (G10).
@@ -1029,8 +1034,8 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 
 1. **Szenario** bleibt im Repo unter `ci/scenarios/<name>.json` (versioniert mit `space_version` im JSON).
 2. Pro Workflow-Run: Eingabe `scenario`, `round_index` (0, 1, …), optional `prior_workflow_run_id`, `archive_fallback` (Default **true**, §10.2). `scenario_slug` aus Szenario-JSON. Permissions: `contents: read`, `actions: read`. Fehlt `prior_workflow_run_id` und `archive_fallback=true`, sucht der Workflow das Archiv (§10.2).
-3. **Runde 0 / k>0:** `plan-round` schreibt `round-<k>/plan.json` mit `n_regions` und Region-Specs. Matrix: **`n_regions` Jobs** aus `plan.json` (Cap `max_regions`, G7), `strategy.fail-fast: false`. Job `i`: `run-shard --shard-index=i`. `run-shard` bleibt für manuelle/größere Matrizen No-Op-fähig: bei `i >= n_regions` Exit 0, `trials.csv` mit Header aber 0 Datenzeilen, dazu `shard_meta.json` mit `{"shard_index":i,"status":"noop","reason":"index>=n_regions"}`; Merge wertet nur `0..n_regions` aus.
-4. Jeder Shard: Download `eval-toolchain-*` + `pareo-*` (§10.1, außer Mock), dann `pareo run-shard` → Artefakt `trials-round-<k>-shard-<i>.csv`.
+3. **Runde 0 / k>0:** Job `prepare-data` materialisiert das Szenario-Dataset (Checkout; bei `external/…` Fetch + Cut-Artifact). `plan-round` schreibt `round-<k>/plan.json` mit `n_regions` und Region-Specs. Matrix: **`n_regions` Jobs** aus `plan.json` (Cap `max_regions`, G7), `strategy.fail-fast: false`. Job `i`: `run-shard --shard-index=i`. `run-shard` bleibt für manuelle/größere Matrizen No-Op-fähig: bei `i >= n_regions` Exit 0, `trials.csv` mit Header aber 0 Datenzeilen, dazu `shard_meta.json` mit `{"shard_index":i,"status":"noop","reason":"index>=n_regions"}`; Merge wertet nur `0..n_regions` aus.
+4. Jeder Shard: Download `eval-toolchain-*` + `pareo-*` (§10.1, außer Mock) und ggf. `pareo-data-<data_sha>`, dann `pareo run-shard` → Artefakt `trials-round-<k>-shard-<i>.csv`.
 5. **Merge:** lädt Shard-CSVs + bei `k>0` Prior-State (§10.2: `pareo-state-round-<k-1>` oder gesuchtes `pareo-archive-<scenario_slug>`); `merge-round` schreibt `round-<k>/…`, aktualisiert `global/`; setzt `stop_recommended` / `stop_reasons`; Upload **`pareo-state-round-<k>`** und **`pareo-archive-<scenario_slug>`** (v1-Pflicht).
 6. **Runde k+1:** manuell `gh workflow run …` mit gleichem `scenario`, `round_index=k+1`; `prior_workflow_run_id` **empfohlen**, sonst Archive-Fallback wenn `archive_fallback=true`. Bei `stop_recommended=true` nur mit explizitem Override fortsetzen.
 
@@ -1090,11 +1095,11 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - **G26 geschlossen (kein Pareo-Gap):** Pareo ist auf **beliebige Evals** anwendbar. Vertrag ist nur: das konfigurierte Binary wird pro Trial mit der aufgelösten Parametrisierung gestartet und schreibt eine CSV mit den zwei deklarierten Objective-Spalten. Ob das Eval intern sucht, mehrere Seeds mittelt oder eine unsinnige Kennzahl liefert, ist Verantwortung des Anwenders; Pareo fängt das nicht ab und prüft keine Eval-Argumente auf Suchmodi. „Ein Trial = ein Pareo-Subprozessaufruf" ist die mechanische Struktur, keine Garantie über das Verhalten innerhalb des Evals.
 - **Frühere v1.1-Prüfung entfernt:** `eval.invocation` (`mode`, `calls_per_trial`, `forbidden_args`) und `eval.forbidden_args` sind kein Szenario-Schema mehr. Alte Szenarien/Dashboard-Ausgaben mit diesen Feldern bleiben ladbar; die Felder werden ignoriert.
 - **Status quo Seeds/Aggregation:** Pareo steuert `scenario_seed`/`shard_seed`/`trial_seed` nur für Sampling/Proposal-RNG. Im `sdo-eval`-Pfad stehen Eval-Seeds/Wiederholungen weiterhin in `eval.args` (z. B. `--seed 0 --n-repeats 5`); das Eval liefert typischerweise eine aggregierte Zeile (`summary.csv`). Pareo kann alternativ Per-Seed-Zeilen + eigene Aggregation lesen (`source=pareo`), ist aber nicht die aktuelle Dashboard-Voreinstellung. Pareo-kontrollierte Seeds pro Eval-Einzellauf sind v2, nicht Teil von G26.
-- **Was Pareo trotzdem prüft:** Nur die deklarierte Schnittstelle — Schema, Hash-Felder, Timing, Objective-Namen gegen `eval.csv_columns`, CSV-Existenz und auswertbare Zielwerte. `validate-space` prüft **keine** Eval-Args und warnt nicht über eine fehlende `eval.invocation`. Optional fährt `validate-space --probe` einen Mini-Eval; ohne Probe: fehlende Spalte im ersten Shard → `eval_error` / `invalid_metric`; `validate-space` warnt, wenn `eval.csv_columns` fehlt.
+- **Was Pareo trotzdem prüft:** Nur die deklarierte Schnittstelle — Schema, Hash-Felder, Timing, Objective-Namen gegen `eval.csv_columns`, CSV-Existenz und auswertbare Zielwerte. Ist `dataset.rel_path` gesetzt und kein Mock aktiv, müssen `validate-space` und `run-shard` die Datei unter `--data-dir` finden. `validate-space` prüft **keine** Eval-Args und warnt nicht über eine fehlende `eval.invocation`. Optional fährt `validate-space --probe` einen Mini-Eval; ohne Probe: fehlende Spalte im ersten Shard → `eval_error` / `invalid_metric`; `validate-space` warnt, wenn `eval.csv_columns` fehlt.
 - **Zielspalten:** beide `objectives` verschieden, `sense ∈ {min, max}`. Deklarierte Spalten müssen die Objective-Namen enthalten.
 - **Nicht-auswertbare KPI-Werte:** NaN, Inf oder fehlende Zielwerte bei Exit 0 → `status=invalid_metric` (kein Pareto/HV-Eintrag), Grund in `error_reason`. Kein Ersatzwert, kein stilles Ignorieren.
 - **`eval.repeat_rows`-Mismatch:** Szenario deklariert `per_seed` oder `aggregated` (§5.2). Liefert das Eval-CSV pro Seed mehrere Zeilen bei `aggregated`, oder genau eine Zeile bei `per_seed` mit mehreren erwarteten Seeds → `validate-space`-Warnung; Shard behandelt es als `eval_error` (Schema-Mismatch), nicht als stiller Erfolg.
-- **Exit-Code ≠ 0** → `eval_error`.
+- **Exit-Code ≠ 0** → `eval_error`; `error_reason` enthält den Exit-Code und die erste Stderr-Zeile, falls vorhanden.
 - **Subprozess überschreitet `eval_timing.trial_timeout_s`** (oder CLI-Äquivalent) → `timeout` (kein Pareto-Eintrag).
 - **GA-Job-Limit ohne Pareo-internes Abfangen** → laufender Trial kann `timeout` werden; geplanter Shard-Umfang soll `shard_wall_budget_s` einhalten (§5.4), damit der Job **vor** dem Workflow-Limit regulär endet.
 - **Kein CSV-Metadatum nötig:** Weder `eval_mode` noch eine Invocation-Deklaration werden verlangt oder ausgewertet.

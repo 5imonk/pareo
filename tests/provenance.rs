@@ -87,3 +87,45 @@ fn merge_keeps_non_ok_rows_once_and_counts_timeouts() {
 fn validate_space_probe_runs_a_mock_eval() {
     validate_space(&mock_scenario(), true, true).unwrap();
 }
+
+#[test]
+fn validate_space_fails_when_declared_dataset_file_is_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let scenario = tmp.path().join("missing.json");
+    fs::write(
+        &scenario,
+        r#"{
+          "scenario_slug": "missing-cut",
+          "space_version": "1",
+          "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+          "space": {"specs": [{"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0}]},
+          "eval": {
+            "csv": "summary.csv",
+            "csv_columns": ["f1","f2"],
+            "args": ["--data-dir", "DATA_DIR", "--file", "external/rialto.arff"]
+          },
+          "dataset": {
+            "rel_path": "external/rialto.arff",
+            "data_repo_sha": "deadbeef"
+          },
+          "eval_timing": {
+            "expected_trial_elapsed_s": 1.0,
+            "trial_timeout_s": 5.0,
+            "shard_wall_budget_s": 60,
+            "trials_per_shard": 1
+          }
+        }"#
+        .replace("DATA_DIR", &tmp.path().display().to_string()),
+    )
+    .unwrap();
+    let err = validate_space(&scenario, false, false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("Dataset-Datei fehlt"), "{err}");
+
+    let out = tmp.path().join("out");
+    let shard_err = run_shard(&scenario, &out, 0, 0, None, false)
+        .unwrap_err()
+        .to_string();
+    assert!(shard_err.contains("Dataset-Datei fehlt"), "{shard_err}");
+}

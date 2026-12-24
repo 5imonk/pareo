@@ -83,7 +83,10 @@ fn subprocess_timeout_and_exit_and_nan() {
         other => panic!("timeout erwartet, bekam {other:?}"),
     }
 
-    let fail = write_script(tmp.path(), "#!/usr/bin/env bash\nexit 7\n");
+    let fail = write_script(
+        tmp.path(),
+        "#!/usr/bin/env bash\necho 'file not found: data/external/rialto.arff' >&2\nexit 7\n",
+    );
     let scenario = scenario_with_binary(&fail);
     let eval = SubprocessEval::new(scenario);
     match eval.evaluate(
@@ -91,7 +94,10 @@ fn subprocess_timeout_and_exit_and_nan() {
         &tmp.path().join("t-fail"),
         Duration::from_secs(2),
     ) {
-        EvalOutcome::EvalError { reason, .. } => assert!(reason.contains('7')),
+        EvalOutcome::EvalError { reason, .. } => {
+            assert!(reason.contains('7'));
+            assert!(reason.contains("file not found"));
+        }
         other => panic!("{other:?}"),
     }
 
