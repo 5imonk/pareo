@@ -811,6 +811,7 @@ Maske:
 - Erlaubte Dashboard-Objectives: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie die Hyperparameter-Spalten `target_sampling_rate` (Label `rate`) und `k`. Sense-Default für `k` und `rate`: `min`
 - Ein Hyperparameter-Objective muss in der Maske zusätzlich `search` sein; sonst lehnt Play ab. Die Prüfung gehört nach `sdo-eval`. Der Pareo-Kern bleibt namensunabhängig und liest nur die deklarierten CSV-Spalten
 - `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste
+- v1.1-Felder im One-shot: `sampler` (`lhs` Default / `sobol` / `nsga2` / `auto`), `sampler_threshold` (Default 32), `eval.invocation` (`mode=single_shot`, `calls_per_trial=1`), optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`); manuelles `pareto.epsilon` bleibt Fallback
 - Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`
 - Suchraum: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**
 - Feste Hyperparameter als `role: fixed` in `space.specs`
