@@ -142,7 +142,10 @@ pub fn fps(n: usize, candidates: &[Vec<f64>], first: Vec<f64>) -> Vec<Vec<f64>> 
         let mut best = None;
         let mut best_d = -1.0;
         for c in candidates {
-            let d = chosen.iter().map(|p| l2(p, c)).fold(f64::INFINITY, f64::min);
+            let d = chosen
+                .iter()
+                .map(|p| l2(p, c))
+                .fold(f64::INFINITY, f64::min);
             if d > best_d {
                 best_d = d;
                 best = Some(c.clone());

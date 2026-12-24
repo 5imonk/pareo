@@ -73,9 +73,7 @@ pub struct Trial {
 
 impl Trial {
     pub fn is_ok(&self) -> bool {
-        self.status == TrialStatus::Ok
-            && self.obj[0].is_finite()
-            && self.obj[1].is_finite()
+        self.status == TrialStatus::Ok && self.obj[0].is_finite() && self.obj[1].is_finite()
     }
 }
 
@@ -158,8 +156,8 @@ pub fn read_trials(path: &Path, objectives: &[Objective]) -> Result<Vec<Trial>> 
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let mut rdr = csv::Reader::from_path(path)
-        .with_context(|| format!("CSV lesen: {}", path.display()))?;
+    let mut rdr =
+        csv::Reader::from_path(path).with_context(|| format!("CSV lesen: {}", path.display()))?;
     let headers = rdr.headers()?.clone();
     let idx = |name: &str| headers.iter().position(|h| h == name);
     let i_run = idx("run_id").context("run_id")?;

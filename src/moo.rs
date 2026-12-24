@@ -108,7 +108,11 @@ pub fn hypervolume_2d(front: &[Point], ref_point: [f64; 2]) -> f64 {
     if pts.is_empty() {
         return 0.0;
     }
-    pts.sort_by(|a, b| b[0].partial_cmp(&a[0]).unwrap().then(b[1].partial_cmp(&a[1]).unwrap()));
+    pts.sort_by(|a, b| {
+        b[0].partial_cmp(&a[0])
+            .unwrap()
+            .then(b[1].partial_cmp(&a[1]).unwrap())
+    });
     let mut hv = 0.0;
     let mut best_y = ref_point[1];
     let mut prev_x = None;
@@ -187,11 +191,7 @@ pub fn variance_epsilon(
     let mut std = [0.0; 2];
     for i in 0..2 {
         let mean = values.iter().map(|v| v[i]).sum::<f64>() / n as f64;
-        let var = values
-            .iter()
-            .map(|v| (v[i] - mean).powi(2))
-            .sum::<f64>()
-            / (n - 1) as f64;
+        let var = values.iter().map(|v| (v[i] - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
         if !var.is_finite() || var < 0.0 {
             return None;
         }

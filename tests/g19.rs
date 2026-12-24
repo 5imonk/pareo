@@ -46,7 +46,15 @@ fn sampler_modes_are_recorded_and_deterministic() {
     ];
     for (req, threshold, expected) in cases {
         let tmp = tempfile::tempdir().unwrap();
-        let scenario = write_scenario(tmp.path(), &format!("g19_{req}_{threshold}"), req, threshold, 8, 2, 1);
+        let scenario = write_scenario(
+            tmp.path(),
+            &format!("g19_{req}_{threshold}"),
+            req,
+            threshold,
+            8,
+            2,
+            1,
+        );
         let out_a = tmp.path().join("out_a");
         let out_b = tmp.path().join("out_b");
         run_local(&scenario, &out_a, 1, Some(11), true).unwrap();
@@ -56,7 +64,10 @@ fn sampler_modes_are_recorded_and_deterministic() {
             &fs::read_to_string(out_a.join("round-0/shard-0/shard_meta.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(meta["sampler"], expected, "request {req} threshold {threshold}");
+        assert_eq!(
+            meta["sampler"], expected,
+            "request {req} threshold {threshold}"
+        );
         assert_eq!(meta["sampler_requested"], req);
         assert_eq!(meta["trials_per_shard_planned"], 8);
 
@@ -67,7 +78,10 @@ fn sampler_modes_are_recorded_and_deterministic() {
         assert!(ta.iter().all(|t| t.is_ok()));
         let hashes_a: Vec<_> = ta.iter().map(|t| t.param_hash.clone()).collect();
         let hashes_b: Vec<_> = tb.iter().map(|t| t.param_hash.clone()).collect();
-        assert_eq!(hashes_a, hashes_b, "sampler must be deterministic for a seed");
+        assert_eq!(
+            hashes_a, hashes_b,
+            "sampler must be deterministic for a seed"
+        );
         let cont_a: Vec<_> = ta.iter().map(|t| t.continuous.clone()).collect();
         let cont_b: Vec<_> = tb.iter().map(|t| t.continuous.clone()).collect();
         assert_eq!(cont_a, cont_b);
@@ -87,10 +101,7 @@ fn nsga2_fallback_warns_below_four_trials() {
     let tmp = tempfile::tempdir().unwrap();
     let scenario = write_scenario(tmp.path(), "g19_small", "nsga2", 32, 3, 1, 1);
     let report = pareo::orchestrator::validate_space(&scenario, false, true).unwrap();
-    assert!(report
-        .warnings
-        .iter()
-        .any(|w| w.contains("Fallback sobol")));
+    assert!(report.warnings.iter().any(|w| w.contains("Fallback sobol")));
 }
 
 #[test]
@@ -117,8 +128,7 @@ fn g19_mock_sampler_benchmark() {
         for seed in seeds {
             let out = tmp.path().join(format!("out_{seed}"));
             run_local(&scenario, &out, rounds, Some(seed), true).unwrap();
-            let archive =
-                read_trials(&out.join("global/archive.csv"), &scen.objectives).unwrap();
+            let archive = read_trials(&out.join("global/archive.csv"), &scen.objectives).unwrap();
             hvs.push(hv_of_trials_fixed(
                 &archive,
                 &scen,

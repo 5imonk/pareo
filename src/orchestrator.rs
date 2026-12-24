@@ -10,11 +10,9 @@ use crate::region::{
     should_discard, write_regions_csv, HvWorld, Operator, PlanFile, RegionScoreRow, RegionSpec,
     RoundOutcome,
 };
-use crate::region_geom::{
-    continuous_indices, embed_continuous, fps, lhs, sample_in_box,
-};
-use crate::sampler::{batch_in_box, Nsga2State, SamplerAlgorithm, SamplerRequest};
+use crate::region_geom::{continuous_indices, embed_continuous, fps, lhs, sample_in_box};
 use crate::rng::{plan_seed, rng_from_seed, shard_seed, trial_seed};
+use crate::sampler::{batch_in_box, Nsga2State, SamplerAlgorithm, SamplerRequest};
 use crate::space::{
     decode_unit, n_continuous_dims, n_search_dims, param_hash, sample_unit, validate_params,
 };
@@ -450,8 +448,7 @@ pub fn run_shard(
         None
     };
     let n_trials = scenario.trials_per_shard_with_p95(archive_p95);
-    let sampler_request =
-        SamplerRequest::parse(&scenario.sampler).unwrap_or(SamplerRequest::Lhs);
+    let sampler_request = SamplerRequest::parse(&scenario.sampler).unwrap_or(SamplerRequest::Lhs);
     let sampler_alg = sampler_request.resolve(n_trials, scenario.sampler_threshold);
     let n_search = n_search_dims(&scenario.space.specs);
     let cont_idx = continuous_indices(&scenario.space.specs);
@@ -472,10 +469,7 @@ pub fn run_shard(
     };
     let n_wide = n_trials.saturating_sub(n_refine);
     let mut shard_rng = rng_from_seed(sseed);
-    let refine_pts = if dim == 0
-        || n_refine == 0
-        || sampler_alg == SamplerAlgorithm::Nsga2
-    {
+    let refine_pts = if dim == 0 || n_refine == 0 || sampler_alg == SamplerAlgorithm::Nsga2 {
         Vec::new()
     } else {
         batch_in_box(

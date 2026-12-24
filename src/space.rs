@@ -44,7 +44,10 @@ pub fn validate_spec(spec: &SearchSpec) -> Result<(), String> {
             let hi = spec.hi.ok_or_else(|| format!("{}: hi fehlt", spec.name))?;
             let count = spec.count.unwrap_or(0);
             if !(lo > 0.0 && lo < hi) || count < 2 {
-                return Err(format!("{}: log_list braucht lo>0, hi>lo, count≥2", spec.name));
+                return Err(format!(
+                    "{}: log_list braucht lo>0, hi>lo, count≥2",
+                    spec.name
+                ));
             }
         }
     }
@@ -151,7 +154,12 @@ pub fn decode_unit(specs: &[SearchSpec], unit: &[f64]) -> Result<ResolvedParams>
                 .value
                 .as_ref()
                 .map(json_to_string)
-                .or_else(|| spec.values.as_ref().and_then(|vs| vs.first()).map(json_to_string))
+                .or_else(|| {
+                    spec.values
+                        .as_ref()
+                        .and_then(|vs| vs.first())
+                        .map(json_to_string)
+                })
                 .unwrap_or_default();
             values.insert(spec.name.clone(), v);
         }
@@ -174,11 +182,7 @@ pub fn decode_unit(specs: &[SearchSpec], unit: &[f64]) -> Result<ResolvedParams>
 
 fn decode_one(spec: &SearchSpec, u: f64) -> Result<String> {
     match spec.mode {
-        SpecMode::Fixed => Ok(spec
-            .value
-            .as_ref()
-            .map(json_to_string)
-            .unwrap_or_default()),
+        SpecMode::Fixed => Ok(spec.value.as_ref().map(json_to_string).unwrap_or_default()),
         SpecMode::Range => {
             let lo = spec.lo.unwrap();
             let hi = spec.hi.unwrap();
@@ -257,10 +261,7 @@ fn encode_continuous(spec: &SearchSpec, raw: &str) -> Result<f64> {
 pub fn encode_params(specs: &[SearchSpec], values: &BTreeMap<String, String>) -> Result<Vec<f64>> {
     let mut unit = Vec::new();
     for spec in search_specs(specs) {
-        let raw = values
-            .get(&spec.name)
-            .cloned()
-            .unwrap_or_default();
+        let raw = values.get(&spec.name).cloned().unwrap_or_default();
         unit.push(encode_one(spec, &raw)?);
     }
     Ok(unit)
@@ -321,10 +322,7 @@ pub fn validate_params(specs: &[SearchSpec], values: &BTreeMap<String, String>) 
             }
             SpecMode::LogList => {
                 let v: f64 = raw.parse()?;
-                if !log_list_grid(spec)
-                    .iter()
-                    .any(|g| (g - v).abs() < 1e-9)
-                {
+                if !log_list_grid(spec).iter().any(|g| (g - v).abs() < 1e-9) {
                     bail!("{} nicht auf log_list-Gitter", spec.name);
                 }
             }
@@ -366,7 +364,13 @@ pub fn param_hash(
     for spec in names.iter().filter(|s| s.role == Role::Fixed) {
         hasher.update(spec.name.as_bytes());
         hasher.update(b"=");
-        hasher.update(values.get(&spec.name).map(|s| s.as_str()).unwrap_or("").as_bytes());
+        hasher.update(
+            values
+                .get(&spec.name)
+                .map(|s| s.as_str())
+                .unwrap_or("")
+                .as_bytes(),
+        );
         hasher.update(b";");
     }
     hasher.update(b"\nsearch:");

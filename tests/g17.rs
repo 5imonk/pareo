@@ -43,7 +43,11 @@ fn epsilon_auto_activates_after_min_trials_from_archive_variance() {
 
     let scen = Scenario::load(&scenario).unwrap();
     let archive0 = read_trials(&out.join("global/archive.csv"), &scen.objectives).unwrap();
-    let values: Vec<[f64; 2]> = archive0.iter().filter(|t| t.is_ok()).map(|t| t.obj).collect();
+    let values: Vec<[f64; 2]> = archive0
+        .iter()
+        .filter(|t| t.is_ok())
+        .map(|t| t.obj)
+        .collect();
     let (expected_eps, expected_std) = variance_epsilon(&values, 0.25, 5, None).unwrap();
     assert!(expected_eps[0] > 0.0 && expected_eps[1] > 0.0);
 
@@ -56,10 +60,9 @@ fn epsilon_auto_activates_after_min_trials_from_archive_variance() {
     assert_eq!(m1.pareto_epsilon, expected_eps);
     assert_eq!(m1.epsilon_auto_std, Some(expected_std));
 
-    let meta_json: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(out.join("round-1/merge_meta.json")).unwrap(),
-    )
-    .unwrap();
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out.join("round-1/merge_meta.json")).unwrap())
+            .unwrap();
     assert_eq!(meta_json["epsilon_auto_active"], true);
     assert_eq!(meta_json["pareto_epsilon"], serde_json::json!(expected_eps));
 }

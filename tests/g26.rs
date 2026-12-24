@@ -55,10 +55,7 @@ fn invocation_rejects_non_single_shot_and_multiple_calls() {
         .errors
         .iter()
         .any(|e| e.contains("eval.invocation.mode=tpe")));
-    assert!(r
-        .errors
-        .iter()
-        .any(|e| e.contains("calls_per_trial=2")));
+    assert!(r.errors.iter().any(|e| e.contains("calls_per_trial=2")));
 }
 
 #[test]

@@ -477,13 +477,7 @@ mod tests {
 
     #[test]
     fn nondominated_sort_ranks_and_crowding() {
-        let fits = [
-            [0.0, 3.0],
-            [1.0, 2.0],
-            [3.0, 0.0],
-            [2.0, 2.0],
-            [1.0, 2.0],
-        ];
+        let fits = [[0.0, 3.0], [1.0, 2.0], [3.0, 0.0], [2.0, 2.0], [1.0, 2.0]];
         let (rank, fronts) = nondominated_sort(&fits);
         assert_eq!(rank[0], 0);
         assert_eq!(rank[1], 0);

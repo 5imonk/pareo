@@ -84,7 +84,11 @@ fn run_subprocess(
     }
     for (k, v) in params {
         let flag = format!("--{}", k.replace('_', "-"));
-        if !scenario.eval.args.iter().any(|a| a == &flag || a.starts_with(&format!("{flag}=")))
+        if !scenario
+            .eval
+            .args
+            .iter()
+            .any(|a| a == &flag || a.starts_with(&format!("{flag}=")))
         {
             cmd.arg(flag);
             cmd.arg(v);
@@ -172,14 +176,13 @@ pub fn parse_eval_csv(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> R
     match scenario.eval.repeat_rows {
         Some(RepeatRows::Aggregated) if rows.len() != 1 => {
             return Ok(EvalOutcome::EvalError {
-                reason: format!(
-                    "repeat_rows=aggregated, aber {} Zeilen",
-                    rows.len()
-                ),
+                reason: format!("repeat_rows=aggregated, aber {} Zeilen", rows.len()),
                 elapsed_s,
             });
         }
-        Some(RepeatRows::PerSeed) if rows.len() == 1 && scenario.eval.n_repeats.unwrap_or(1) > 1 => {
+        Some(RepeatRows::PerSeed)
+            if rows.len() == 1 && scenario.eval.n_repeats.unwrap_or(1) > 1 =>
+        {
             return Ok(EvalOutcome::EvalError {
                 reason: "repeat_rows=per_seed, aber nur eine Zeile".into(),
                 elapsed_s,

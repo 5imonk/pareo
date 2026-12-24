@@ -74,10 +74,7 @@ printf 'f1,f2\n%s,1.0\n' "$x0" > "$out/summary.csv"
 #[test]
 fn subprocess_timeout_and_exit_and_nan() {
     let tmp = tempfile::tempdir().unwrap();
-    let sleeper = write_script(
-        tmp.path(),
-        "#!/usr/bin/env bash\nsleep 5\n",
-    );
+    let sleeper = write_script(tmp.path(), "#!/usr/bin/env bash\nsleep 5\n");
     let scenario = scenario_with_binary(&sleeper);
     let eval = SubprocessEval::new(scenario);
     let work = tmp.path().join("t-timeout");
@@ -89,7 +86,11 @@ fn subprocess_timeout_and_exit_and_nan() {
     let fail = write_script(tmp.path(), "#!/usr/bin/env bash\nexit 7\n");
     let scenario = scenario_with_binary(&fail);
     let eval = SubprocessEval::new(scenario);
-    match eval.evaluate(&BTreeMap::new(), &tmp.path().join("t-fail"), Duration::from_secs(2)) {
+    match eval.evaluate(
+        &BTreeMap::new(),
+        &tmp.path().join("t-fail"),
+        Duration::from_secs(2),
+    ) {
         EvalOutcome::EvalError { reason, .. } => assert!(reason.contains('7')),
         other => panic!("{other:?}"),
     }

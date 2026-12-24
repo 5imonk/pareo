@@ -6,8 +6,8 @@ use std::fs;
 #[test]
 fn merge_writes_front_delta_and_archive_meta() {
     let tmp = tempfile::tempdir().unwrap();
-    let scenario = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("ci/scenarios/mock_smoke.json");
+    let scenario =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ci/scenarios/mock_smoke.json");
     plan_round(&scenario, tmp.path(), 0, Some(3), false, true).unwrap();
     run_shard(&scenario, tmp.path(), 0, 0, Some(3), true).unwrap();
     run_shard(&scenario, tmp.path(), 0, 1, Some(3), true).unwrap();
