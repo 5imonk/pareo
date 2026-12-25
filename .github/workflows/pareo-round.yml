@@ -35,6 +35,16 @@ on:
         description: Ref von 5imonk/sdo-data
         required: false
         default: main
+      auto_chain:
+        description: Nach erfolgreichem Merge die Folgerunde dispatchen
+        required: false
+        default: "true"
+      chain_max_rounds:
+        description: Sicherheitskappe; hoechstens so viele Runden ab Index 0
+        required: false
+        default: "50"
+
+run-name: pareo ${{ inputs.scenario }} r${{ inputs.round_index }}
 
 permissions:
   contents: read
@@ -43,6 +53,7 @@ permissions:
 concurrency:
   group: pareo-${{ inputs.scenario }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build-eval-toolchain:
@@ -387,6 +398,9 @@ jobs:
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -417,6 +431,7 @@ jobs:
               -D "out/round-${ROUND}/shard-${i}" || true
           done
       - name: Merge
+        id: merge
         env:
           SCENARIO: ${{ inputs.scenario }}
           ROUND: ${{ inputs.round_index }}
@@ -435,8 +450,13 @@ jobs:
           import json, os
           rnd = os.environ["ROUND"]
           meta = json.load(open(f"out/round-{rnd}/merge_meta.json"))
-          print("stop_recommended=", meta["stop_recommended"])
-          print("stop_reasons=", meta.get("stop_reasons"))
+          stop = "true" if meta.get("stop_recommended") else "false"
+          reasons = json.dumps(meta.get("stop_reasons") or [], ensure_ascii=False)
+          print("stop_recommended=", stop)
+          print("stop_reasons=", reasons)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"stop_recommended={stop}\n")
+              out.write(f"stop_reasons={reasons}\n")
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -452,3 +472,74 @@ jobs:
             out/global/archive.csv
             out/global/archive_meta.json
           retention-days: 90
+      - name: Auto-chain next round
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_CHAIN: ${{ inputs.auto_chain }}
+          CHAIN_MAX_ROUNDS: ${{ inputs.chain_max_rounds }}
+          ROUND: ${{ inputs.round_index }}
+          STOP: ${{ steps.merge.outputs.stop_recommended }}
+          STOP_REASONS: ${{ steps.merge.outputs.stop_reasons }}
+          SHARD_RESULT: ${{ needs.shard.result }}
+          SCENARIO: ${{ inputs.scenario }}
+          ARCHIVE_FALLBACK: ${{ inputs.archive_fallback }}
+          SDO_EVAL_REF: ${{ inputs.sdo_eval_ref }}
+          SDO_REF: ${{ inputs.sdo_ref }}
+          MTREE_REF: ${{ inputs.mtree_ref }}
+          DATA_REF: ${{ inputs.data_ref }}
+          WORKFLOW_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          next_round=$((ROUND + 1))
+          resume="gh workflow run pareo-round.yml --repo ${GITHUB_REPOSITORY} --ref ${WORKFLOW_REF} -f scenario=${SCENARIO} -f round_index=${next_round} -f prior_workflow_run_id=${GITHUB_RUN_ID} -f archive_fallback=${ARCHIVE_FALLBACK} -f sdo_eval_ref=${SDO_EVAL_REF} -f sdo_ref=${SDO_REF} -f mtree_ref=${MTREE_REF} -f data_ref=${DATA_REF} -f auto_chain=${AUTO_CHAIN} -f chain_max_rounds=${CHAIN_MAX_ROUNDS}"
+          if [[ "${AUTO_CHAIN}" != "true" ]]; then
+            echo "auto_chain=${AUTO_CHAIN}: keine Folgerunde. Einzelrunde beendet."
+            echo "Fortsetzen: ${resume}"
+            exit 0
+          fi
+          if [[ "${SHARD_RESULT}" != "success" ]]; then
+            echo "Shard-Ergebnis=${SHARD_RESULT}: keine Folgerunde."
+            echo "Ursache beheben, dann fortsetzen: ${resume}"
+            exit 0
+          fi
+          if [[ "${STOP}" == "true" ]]; then
+            echo "stop_recommended=true reasons=${STOP_REASONS} — fertig"
+            exit 0
+          fi
+          if [[ "${STOP}" != "false" ]]; then
+            echo "stop_recommended fehlt oder ist ungueltig: '${STOP}'"
+            exit 1
+          fi
+          if ! [[ "${CHAIN_MAX_ROUNDS}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "chain_max_rounds muss eine ganze Zahl >= 1 sein: '${CHAIN_MAX_ROUNDS}'"
+            exit 1
+          fi
+          if (( next_round >= CHAIN_MAX_ROUNDS )); then
+            echo "chain_max_rounds=${CHAIN_MAX_ROUNDS} erreicht nach Runde ${ROUND}: keine Folgerunde."
+            echo "Fortsetzen nur mit hoeherer Kappe: ${resume}"
+            exit 0
+          fi
+          echo "Dispatch Runde ${next_round} von Run ${GITHUB_RUN_ID}"
+          for attempt in 1 2 3; do
+            if gh workflow run pareo-round.yml \
+              --repo "${GITHUB_REPOSITORY}" \
+              --ref "${WORKFLOW_REF}" \
+              -f "scenario=${SCENARIO}" \
+              -f "round_index=${next_round}" \
+              -f "prior_workflow_run_id=${GITHUB_RUN_ID}" \
+              -f "archive_fallback=${ARCHIVE_FALLBACK}" \
+              -f "sdo_eval_ref=${SDO_EVAL_REF}" \
+              -f "sdo_ref=${SDO_REF}" \
+              -f "mtree_ref=${MTREE_REF}" \
+              -f "data_ref=${DATA_REF}" \
+              -f "auto_chain=${AUTO_CHAIN}" \
+              -f "chain_max_rounds=${CHAIN_MAX_ROUNDS}"; then
+              echo "Folgerunde ${next_round} dispatcht"
+              exit 0
+            fi
+            echo "Dispatch-Versuch ${attempt} fehlgeschlagen" >&2
+            sleep $((attempt * 5))
+          done
+          echo "Dispatch der Folgerunde nach 3 Versuchen fehlgeschlagen. Runde ${ROUND} ist gemerged." >&2
+          echo "Fortsetzen: ${resume}" >&2
+          exit 1

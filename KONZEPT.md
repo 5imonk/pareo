@@ -2,7 +2,7 @@
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16); Dashboard-Umstellung in `sdo-eval` steht aus. Mehrere Runden innerhalb eines GitHub-Actions-Runs sind derzeit **nicht** umgesetzt (§16.9).
+**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16); Dashboard-Umstellung in `sdo-eval` steht aus. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix.
 
 ---
 
@@ -60,7 +60,7 @@ Der Suchraum wird in **Trust Regions** (Zentrum + axis-aligned Box) zerlegt. Reg
 1. **Plan:** Regionenliste (Runde 0: FPS/LHS auf gültigen Punkten; Runde `k>0`: Ausgabe des Merge-Jobs `next_regions.json`, optional manuell überschreibbar).
 2. **Shards:** Je Region `n` Trials (`trials_per_shard`), Subprozess-Eval, Ausgabe `trials.csv`.
 3. **Merge:** Konkatenieren, Hash-Dedup (Laumanns-ε / Tie-Break §7, auch Same-Round), kumulative Front, Region-Scores, Stammbaum aktualisieren, `next_regions.json` schreiben.
-4. **Nächste Runde:** Manuell `gh workflow run …` (ohne Secrets); automatisches `repository_dispatch` später opt-in.
+4. **Nächste Runde:** Nach erfolgreichem Merge dispatcht `pareo-round.yml` bei `auto_chain=true` (Default) selbst die Folgerunde, bis `stop_recommended=true` oder `chain_max_rounds`. Einzelrunde: `-f auto_chain=false`. Manuelles Fortsetzen und `scripts/run_until_stop.sh` bleiben Fallback.
 
 ---
 
@@ -299,8 +299,8 @@ Nach Runde 0: `merge_meta.json` / stdout **Hinweis**, wenn Anteil `timeout` **>*
 
 | Profil | Typische Shard-Füllung | Runden-Rhythmus | Begründung |
 |--------|------------------------|-----------------|------------|
-| **fast** | großes `trials_per_shard`, `auto` mit hohem Budget | seltener manueller `gh`, lange Shards ok | Signal pro Runde für §6.5 (Δ-HV, Success) steigt mit Batch-Größe |
-| **slow** (`hosted`) | moderates `trials_per_shard`, Shard ≤ 5 h | **öfter** neue Runde; 60 s-Trials über mehr, kürzere Wellen statt über einen 24-h-Job | Hosted-Kappe 6 h; Taktung = menschliches `workflow_dispatch` (G23) |
+| **fast** | großes `trials_per_shard`, `auto` mit hohem Budget | Auto-Chain startet die nächste Runde nach dem Merge; lange Shards ok | Signal pro Runde für §6.5 (Δ-HV, Success) steigt mit Batch-Größe |
+| **slow** (`hosted`) | moderates `trials_per_shard`, Shard ≤ 5 h | **öfter** neue Runde; 60 s-Trials über mehr, kürzere Wellen statt über einen 24-h-Job | Hosted-Kappe 6 h; Taktung = Auto-Chain nach dem Merge, ein Run pro Runde (G23, §16.9) |
 | **slow** (`self_hosted`) | volles `shard_wall_budget_s` 6–24 h möglich | seltener mergen, wenn der Operator lange Jobs tragen kann | Eine Runde kann viele Stunden Wandzeit sein — Betriebsmodus, kein BO-Step |
 
 Merge-Heuristiken (§6.5) sind an **abgeschlossene GA-Runs** gekoppelt, nicht an Sample-Efficiency pro Eval wie [Ax `run_trials`](https://ax.dev/docs/tutorials/automating/) oder MORBO.
@@ -590,7 +590,7 @@ Success (§6.5) und Ankerwahl nutzen dieselbe Menge. `region_id` / `lineage_id` 
 
 ## 8. Stopp-Bedingungen
 
-Konfigurierbare Liste (einzeln testbar in `cargo test`). Merge wertet die Liste nach jeder Runde aus und schreibt `stop_recommended` plus `stop_reasons[]` nach `merge_meta.json` und stdout (§10.2). Die nächste GA-Runde bleibt manuell; bei `stop_recommended=true` nur mit Override.
+Konfigurierbare Liste (einzeln testbar in `cargo test`). Merge wertet die Liste nach jeder Runde aus und schreibt `stop_recommended` plus `stop_reasons[]` nach `merge_meta.json` und stdout (§10.2). Bei `auto_chain=true` startet der Merge keine Folgerunde, wenn `stop_recommended=true`. Manuelles Fortsetzen danach nur mit Override.
 
 | ID | Bedingung |
 |----|-----------|
@@ -678,7 +678,7 @@ Pareo ist **primär** für die Art Parallelität und Zustandslosigkeit ausgelegt
 | **Matrix-Job** pro Region (`n_regions`, Cap `max_regions`) | ein Shard = eine Region | dynamische Worker-Skalierung wie Ray (`num_workers`) |
 | **`needs` / Job-Graph** | Shards → Merge seriell pro Runde | Closed Loop innerhalb eines Runs (Ax Scheduler) |
 | **Artifacts** Upload/Download | `pareo-state-round-<k>`, `pareo-archive-<slug>`, `trials.csv`, Toolchain-Binaries (G1, G12) | zentrales RDB (Optuna Storage), Ray `storage_path` |
-| **`workflow_dispatch`** + Inputs | menschlich getriggerte Runde k+1, `prior_workflow_run_id` (G23); Job-Permissions `contents: read`, `actions: read` | `repository_dispatch`-Kette (v1.1) |
+| **`workflow_dispatch`** + Inputs | Start einer Studie oder einer Einzelrunde; Merge dispatcht bei `auto_chain=true` die Folgerunde mit `prior_workflow_run_id` (G23, §16.9). Übrige Jobs: `contents: read`, `actions: read`. Merge zusätzlich `actions: write` | `repository_dispatch`-Kette, Single-Job-Loop |
 | **Job-`timeout-minutes`** | äußere Kappe über `shard_wall_budget_s` (G16); hosted zusätzlich harte **6-h**-Jobgrenze | Unbegrenzte Worker-Lifetime |
 | **Concurrency** | `concurrency: group: pareo-${{ inputs.scenario_slug }}`, `cancel-in-progress: false` — verhindert überlappende Runs für dasselbe Szenario/Artifact-Slot | Parallele Runs für ein Szenario |
 | **Kein Secrets in Maske** | Szenario im Git, `gh workflow run …` copy-paste (§11) | Dashboard ruft API mit Token |
@@ -765,13 +765,15 @@ permissions:
   actions: read
 ```
 
-Ohne `actions: read` scheitert der Download aus einem anderen Run. Private Cross-Repo-Checkouts können weiter `DATA_TOKEN || github.token` nutzen (wie `sdo-eval`); die Dashboard-Maske bleibt ohne Secrets.
+Ohne `actions: read` scheitert der Download aus einem anderen Run. Der Merge-Job braucht zusätzlich `actions: write`, damit `GITHUB_TOKEN` die Folgerunde per `workflow_dispatch` starten kann. Private Cross-Repo-Checkouts können weiter `DATA_TOKEN || github.token` nutzen (wie `sdo-eval`); die Dashboard-Maske bleibt ohne Secrets.
 
 **Archiv-Suche (Fallback Schritt 2):** eigener Workflow-Schritt listet per Actions-API die Runs dieses Workflows, filtert Artifact-Name `pareo-archive-<scenario_slug>`, `expired=false`, neuester erfolgreicher Merge. Treffer-`run_id` geht an den Download. Kein Treffer → Abbruch.
 
 **Stopp sichtbar:** Merge schreibt `stop_recommended` (bool) und `stop_reasons[]` nach `merge_meta.json` und stdout. Checkliste: bei `true` keine Folgerunde ohne explizites Override.
 
-**Run until stop (v1.1, G23):** `scripts/run_until_stop.sh <scenario> [--ref REF] [--start-round K] [--prior-run-id ID] [--max-rounds N]` dispatcht `pareo-round.yml` per `gh workflow run`, ermittelt die neue Run-ID, wartet mit `gh run watch --exit-status`, lädt `pareo-state-round-<k>` und liest `merge_meta.json`. Bei `stop_recommended=false` startet es Runde `k+1` mit `prior_workflow_run_id=<run-id>`; bei `true` endet es (Fortsetzen nur mit `--ignore-stop`). Fehlgeschlagener Run oder fehlendes Artifact → Abbruch. Kein Always-on-Scheduler.
+**Auto-Chain (G23, §16.9):** `pareo-round.yml` nimmt `auto_chain` (Default `true`) und `chain_max_rounds` (Default `50`). Nach Artifact-Upload dispatcht der Merge-Job die Folgerunde nur wenn `auto_chain=true`, alle Shards erfolgreich waren, `stop_recommended=false` und `round_index + 1 < chain_max_rounds`. Weitergegeben werden dieselben Refs plus `prior_workflow_run_id=<aktueller Run>`. `chain_max_rounds=50` erlaubt die Runden 0 bis 49. Fachlicher Stopp bleibt `stop.max_rounds` im Szenario. Concurrency `pareo-<scenario>` mit `queue: max` lässt die Folgerunde warten, bis der aktuelle Run fertig ist. `GITHUB_TOKEN` reicht; die Workflow-Datei muss auf dem Default-Branch liegen, und die Repo-Einstellung muss `actions: write` zulassen.
+
+**Run until stop (v1.1, G23):** `scripts/run_until_stop.sh <scenario> [--ref REF] [--start-round K] [--prior-run-id ID] [--max-rounds N]` bleibt Fallback für externe Steuerung, Fortsetzen und Repos ohne `actions: write`. Jeder Dispatch setzt `auto_chain=false`, sonst startet der Workflow parallel eine zweite Kette. Das Script ermittelt die neue Run-ID, wartet mit `gh run watch --exit-status`, lädt `pareo-state-round-<k>` und liest `merge_meta.json`. Bei `stop_recommended=false` startet es Runde `k+1` mit `prior_workflow_run_id=<run-id>`; bei `true` endet es (Fortsetzen nur mit `--ignore-stop`). Fehlgeschlagener Run oder fehlendes Artifact → Abbruch. Der betreuende Host muss während des Laufs erreichbar bleiben.
 
 **Retention / Export:** `retention-days` am State- und Archiv-Upload setzen. Produktion exportiert nach Studienende `archive.csv` + `pareto_front_latest.csv` (Release, Daten-Repo oder lokales `out/`). Public-Repos: nach 90 Tagen ist das Artifact weg.
 
@@ -790,7 +792,7 @@ git push
 gh workflow run pareo-round.yml --ref <branch> -f scenario=<name>.json -f round_index=0
 ```
 
-Folgerunde: `-f round_index=<k+1> -f prior_workflow_run_id=<letzter grüner Merge-Run>`. Pull: `scripts/pull_ci.sh <run-id> <round-index>`.
+Dieser Start reicht bis `stop_recommended=true`, weil `auto_chain` Default `true` ist. Einzelrunde: zusätzlich `-f auto_chain=false`. Manuelles Fortsetzen nach Abbruch: `-f round_index=<k+1> -f prior_workflow_run_id=<letzter grüner Merge-Run>`. Pull: `scripts/pull_ci.sh <run-id> <round-index>`. Kette abbrechen: laufenden Run und bereits wartende Folgerunde abbrechen. Während einer Kette dasselbe Szenario nicht parallel starten. Studien möglichst auf Tag oder unverändertem Branch, weil Folgerunden denselben `--ref` neu auschecken.
 
 (keine Secrets, kein direkter GitHub-API-Zugriff aus der Maske.)
 
@@ -823,7 +825,7 @@ Maske:
 - Suchraum: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**
 - Feste Hyperparameter als `role: fixed` in `space.specs`
 
-Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0`; Folgerunde mit `round_index=<k+1>` und `prior_workflow_run_id`; Pull mit `scripts/pull_ci.sh`. Nach dem Merge `stop_recommended` in `merge_meta.json` lesen.
+Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0` startet die Auto-Chain; Einzelrunde mit `-f auto_chain=false`; manuelles Fortsetzen mit `round_index=<k+1>` und `prior_workflow_run_id`; Pull mit `scripts/pull_ci.sh`. Der Commands-Dialog in `sdo-eval` beschreibt denselben Kettenstart.
 
 ---
 
@@ -865,7 +867,7 @@ Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0`; Folgerund
 | Region-Score | HV-Beitrag + UCB (+ Volumen); Terme pro Runde max-normiert; Defaults 1.0 / 0.4 / 0.3; kein `mean_quality`-Skalar über 2 KPIs |
 | Eval-Anbindung | Subprozess + CSV-Vertrag (zwei deklarierte Zielspalten); keine Prüfung von Eval-Interna/Argumenten |
 | Seed-Aggregation | Eine Stelle (G6); Pareo-Palette sense-aware; `source=eval` + `sense: min` → Warnung |
-| Runden-Trigger | Zuerst manuell `gh`; `repository_dispatch` opt-in |
+| Runden-Trigger | Auto-Chain per `workflow_dispatch` aus dem Merge; Einzelrunde und Wrapper als Opt-out |
 | Implementierung | **Rust direkt**; Python nur Analyse-Notebooks |
 | Log-diskret | **Default log₂**, optional `log_base: 10` pro Parameter |
 | Front | **Kumulativ** + `pareto_front_delta` pro Runde |
@@ -899,7 +901,7 @@ Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0`; Folgerund
 | Ziele | Genau **zwei** KPIs, 2D-ND | 3+ Ziele, generisches HV |
 | Eval pro Pareo-Trial | **Ein** Subprozess, Wiederholungen typischerweise `--n-repeats` im Eval (§5.4); Seed-Kontrolle durch Pareo + Aggregation in Pareo ist v2-Kandidat | Fidelity-Rungs / MO-ASHA ([Docker et al. 2021](https://arxiv.org/abs/2106.12639), G18) |
 | Kaltstart | FPS/LHS über `[0,1]^d` | Warm-Start, Surrogat-Init |
-| Orchestrierung | GA Modell B, `gh` pro Runde (§14.3, G23); v1.1 Wrapper `scripts/run_until_stop.sh` | `repository_dispatch`-Kette, Ray head/worker, Ax Scheduler |
+| Orchestrierung | GA Modell B, ein Run pro Runde, Auto-Chain im Merge (§14.3, §16.9); Fallback `scripts/run_until_stop.sh` | Single-Job-Loop, Ray head/worker, Ax Scheduler |
 
 TuRBO/MORBO in §3 und §6 sind **literarische Anker** — v1 ist **merge-gesteuerte Trust-Regionen ohne Surrogat** (§6.5), nicht BO-Sample-Efficiency (§14.7).
 
@@ -931,7 +933,7 @@ Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort 
 | G20 | **Empirie / Regression** | Ohne Ground-Truth PF unklar ob Merge hilft | **Gate vor erstem produktivem Eval-GA** — Mock, mehrere feste Seeds, gleiches Budget: Median-HV(Pareo voll) ≥ Median-HV(global Sobol/LHS); Ablation `w_hv=0` darf nicht klar besser sein. Kein Optuna-Vergleich, kein Paper-Niveau (§14.7). Plumbing-CI 2×5 bleibt getrennt. |
 | G21 | **Nicht-stationäre HV-Skalierung** | Archiv-Min/Max verschiebt normiertes HV / `hv_eps` | **geschlossen v1** — `hv_scale` §8.1; Default `running`; **Produktion:** `fixed_after_round: 0`; `scale_delta`-Warnung in `merge_meta` (Implementierung) |
 | G22 | **Lexikographischer Tie-Break** | `objectives[0]` bricht Pareto-Neutralität bei Dedup | **geschlossen v1** — §5.1, §7; Dashboard-Label „Tie-Break-Präferenz“ |
-| G23 | **Manuelle Runden / Operator** | Vergessene `prior_workflow_run_id`, falsches `round_index`, Abbruch langer Läufe | **geschlossen v1.1** — Archiv-Suche + `stop_recommended` §10.2/§14.3; `gh` bleibt manuell; Script `scripts/run_until_stop.sh` „run until stop“ (dispatcht, wartet, übergibt `prior_workflow_run_id`, stoppt bei `stop_recommended`) |
+| G23 | **Manuelle Runden / Operator** | Vergessene `prior_workflow_run_id`, falsches `round_index`, Abbruch langer Läufe | **geschlossen** — Archiv-Suche + `stop_recommended` §10.2/§14.3; Auto-Chain im Merge dispatcht die Folgerunde (§16.9); Fallback `scripts/run_until_stop.sh` mit `auto_chain=false` |
 | G24 | **`incomplete_round` TR-Drift** | Fehlende Shards → asymmetrische Verwerfung; Replay selten sinnvoll | **geschlossen v1** — `freeze_tr_on_incomplete` §8; Operator: Ursache §5.4 beheben, dann k+1 — **kein** Replay-Workflow |
 | G25 | **Shard Cold-Start** | Download/Entpacken frisst `job_overhead_s` | **teilweise v1 / v1.1** — §5.4 `job_overhead_s`; Toolchain-Cache (SHA-Key) spart Cross-Repo-Build in Folgerunden; Artifact bleibt Shard-Schnittstelle; Docker-Image optional offen |
 | G26 | **Doppel-Suche Eval∧Pareo** | Eval-internes TPE/Grid plus Pareo-Suchraum | **geschlossen (kein Pareo-Gap)** — §14.6: Eval-Interna (Suche, Seeds, Aggregation) sind Anwender-/Produktverantwortung; Pareo-Vertrag sind nur Prozess + zwei deklarierte CSV-Spalten. Keine `eval.invocation`-/Arg-Prüfung |
@@ -946,7 +948,7 @@ Stand Recherche ca. 2024/2026 — dient der **Challenge**, nicht der Implementie
 
 | Workflow | Parallelität | MO-Pareto | Eval bei euch | Zustand zwischen Schritten | CI / Cluster-Fit |
 |----------|--------------|-----------|---------------|------------------------------|------------------|
-| **Pareo (Modell B)** | GA-Matrix = Regionen | 2 KPI, kum. CSV, ε | Subprozess `sdostream-clust-eval` | Artifacts + `next_regions.json`, manuell `gh` | **Ziel:** GA ohne Secrets |
+| **Pareo (Modell B)** | GA-Matrix = Regionen | 2 KPI, kum. CSV, ε | Subprozess `sdostream-clust-eval` | Artifacts + `next_regions.json`, Auto-Chain | **Ziel:** GA ohne Secrets |
 | **Optuna** ([distributed](https://optuna.readthedocs.io/en/latest/tutorial/10_key_features/004_distributed.html)) | `n_jobs` / RDB / gRPC | MO-TPE, NSGA-II (Dist-Bugfix 2025) | Python-`objective()` | Study-Storage (Postgres…) | GA möglich, aber **DB + Driver** |
 | **Ax + BoTorch** ([Automating](https://ax.dev/docs/tutorials/automating/)) | `parallelism`, Scheduler | qNEHVI (noisy MO) | `IRunner`/`IMetric` | Ax DB / JSON | Closed Loop; **kein** natives GA-Runden-Modell |
 | **Ray Tune** + Optuna | Cluster workers | MO Study | Trainable | Ray storage | Always-on Cluster |
@@ -977,7 +979,7 @@ Pareo v1: merge-gesteuerte TR + GA-Runden, KEIN GP; Form nahe parallelem Multi-S
 | Ist Pareo „TuRBO für Clustering"? | **Nein** — Trust-Box-Metapher, aber **kein** sequentielles BO pro Region. |
 | Was ist das eigentliche Produkt? | **Orchestrierung + Vertrag + Artefakte** unter **GA-Constraints** (§10.0). |
 | Warum nicht Optuna auf GA-Matrix? | Study braucht **gemeinsame Storage** und Python-Objective; Shards wären entkoppelt ohne DB. |
-| Warum Runden manuell? | Entspricht **ephemeren** Runs; Operator-Kontrolle; kein Dauerprozess auf GH-hosted Runnern. |
+| Warum ein Run pro Runde? | Entspricht **ephemeren** Runs; Auto-Chain startet die Folgerunde ohne Dauerprozess auf GH-hosted Runnern. |
 
 #### Konkrete Design-Checks (aus Challenge übernommen)
 
@@ -988,7 +990,7 @@ Pareo v1: merge-gesteuerte TR + GA-Runden, KEIN GP; Form nahe parallelem Multi-S
 | `elapsed_s` als KPI + `compute_budget_s` | Doppelsteuerung | §5.4 Punkt 4; Szenario-Wahl |
 | Kumulative Front multi-dataset | Fehlinterpretation | §14.5 explizit |
 | Relative HV-Stopp | Noise | G5 + G17; ε-Pareto-Menge §7.1 / §8.1 |
-| Manuelle Runden | Abbruch langer Läufe | §14.3, G23; v1.1 Script `scripts/run_until_stop.sh` („run until stop“) |
+| Manuelle Runden | Abbruch langer Läufe | §14.3, G23, §16.9 Auto-Chain; Fallback `scripts/run_until_stop.sh` |
 | GA Artifact-Limits | State verloren | G12 Archiv-Slot; Retention §10.2 |
 | HV-Indikatoren real-world | Ref-Punkt-Wahl verzerrt Vergleich | G21 intern konsistent; externe Papers: mehrere Indikatoren |
 
@@ -1010,7 +1012,7 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 | Prio | Gap | Richtung |
 |------|-----|----------|
 | Hoch | G20 | Mock-Gate vor erstem produktivem Eval-GA: Median-HV vs. Sobol, Ablation `w_hv=0` (§14.7) |
-| Mittel | G23 | Workflow-Wrapper / Checkliste `round_index` + `prior_workflow_run_id` — v1.1 `scripts/run_until_stop.sh` |
+| Mittel | G23 | Auto-Chain im Merge (§16.9); Fallback `scripts/run_until_stop.sh` und Checkliste `round_index` + `prior_workflow_run_id` |
 | Mittel | G19 | umgesetzt v1.1: `sampler: lhs \| sobol \| nsga2 \| auto` + `sampler_threshold`; Mock-Benchmark `trials/g19_mock.md` |
 | Mittel | G17 | umgesetzt v1.1: optionales `pareto.epsilon_auto` aus Archiv-Varianz |
 | Mittel | G25 | Toolchain-Cache (`actions/cache`, SHA-Key) umgesetzt v1.1; Docker-Image optional |
@@ -1019,7 +1021,7 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 | Niedrig | G12 | Artefakt-Suche über API über mehrere Runs/Branches (Zusatz zu festem `scenario_slug`-Slot) |
 | Niedrig | G26 | geschlossen: kein Schema/Guard; Eval-Interna liegen beim Anwender, Vertrag nur zwei CSV-Zielspalten |
 | Hoch | v2-Seeds (§16) | **Entscheidung A umgesetzt (Pareo-Kern):** Seed-Hoheit bei Pareo, `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`; Dashboard-Umstellung in `sdo-eval` offen |
-| Mittel | v2-Multi-Round (§16.9) | derzeit ein Workflow-Run pro Runde; optionaler Einzeljob mit `run-local`-Loop (ohne parallele Shard-Matrix) später |
+| Mittel | v2-Multi-Round (§16.9) | Auto-Chain umgesetzt: ein Workflow-Run pro Runde, Merge dispatcht die Folgerunde; Single-Job-Loop bleibt optional und ohne Shard-Matrix |
 | Mittel | v2-G4/`split` (§16.10) | Kategorien↔Region, `split`-Operator |
 | Niedrig | v2-G17/G18/G12/G25 | probabilistische Front (Widerspruch §7.1 klären), Multi-Fidelity, Multi-Run-Artefaktsuche, Docker optional |
 
@@ -1037,17 +1039,17 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 **GitHub Actions (empfohlen für v1):**
 
 1. **Szenario** bleibt im Repo unter `ci/scenarios/<name>.json` (versioniert mit `space_version` im JSON).
-2. Pro Workflow-Run: Eingabe `scenario`, `round_index` (0, 1, …), optional `prior_workflow_run_id`, `archive_fallback` (Default **true**, §10.2). `scenario_slug` aus Szenario-JSON. Permissions: `contents: read`, `actions: read`. Fehlt `prior_workflow_run_id` und `archive_fallback=true`, sucht der Workflow das Archiv (§10.2).
+2. Pro Workflow-Run: Eingabe `scenario`, `round_index` (0, 1, …), optional `prior_workflow_run_id`, `archive_fallback` (Default **true**, §10.2), `auto_chain` (Default **true**), `chain_max_rounds` (Default **50**). `scenario_slug` aus Szenario-JSON. Permissions: `contents: read`, `actions: read`; Merge zusätzlich `actions: write`. Fehlt `prior_workflow_run_id` und `archive_fallback=true`, sucht der Workflow das Archiv (§10.2).
 3. **Runde 0 / k>0:** Job `prepare-data` materialisiert das Szenario-Dataset (Checkout; bei `external/…` Fetch + Cut-Artifact). `plan-round` schreibt `round-<k>/plan.json` mit `n_regions` und Region-Specs. Matrix: **`n_regions` Jobs** aus `plan.json` (Cap `max_regions`, G7), `strategy.fail-fast: false`. Job `i`: `run-shard --shard-index=i`. `run-shard` bleibt für manuelle/größere Matrizen No-Op-fähig: bei `i >= n_regions` Exit 0, `trials.csv` mit Header aber 0 Datenzeilen, dazu `shard_meta.json` mit `{"shard_index":i,"status":"noop","reason":"index>=n_regions"}`; Merge wertet nur `0..n_regions` aus.
 4. Jeder Shard: Download `eval-toolchain-*` + `pareo-*` (§10.1, außer Mock) und ggf. `pareo-data-<data_sha>`, dann `pareo run-shard` → Artefakt `trials-round-<k>-shard-<i>.csv`.
 5. **Merge:** lädt Shard-CSVs + bei `k>0` Prior-State (§10.2: `pareo-state-round-<k-1>` oder gesuchtes `pareo-archive-<scenario_slug>`); `merge-round` schreibt `round-<k>/…`, aktualisiert `global/`; setzt `stop_recommended` / `stop_reasons`; Upload **`pareo-state-round-<k>`** und **`pareo-archive-<scenario_slug>`** (v1-Pflicht).
-6. **Runde k+1:** manuell `gh workflow run …` mit gleichem `scenario`, `round_index=k+1`; `prior_workflow_run_id` **empfohlen**, sonst Archive-Fallback wenn `archive_fallback=true`. Bei `stop_recommended=true` nur mit explizitem Override fortsetzen.
+6. **Runde k+1:** bei `auto_chain=true` dispatcht der Merge nach den Uploads selbst `round_index=k+1` und `prior_workflow_run_id=<aktueller Run>`, sofern alle Shards erfolgreich waren, `stop_recommended=false` und die Kappe `chain_max_rounds` noch nicht erreicht ist. Sonst kein Dispatch. Manuelles Fortsetzen bleibt möglich; Archive-Fallback wenn `archive_fallback=true`. Bei `stop_recommended=true` nur mit explizitem Override fortsetzen.
 
-**Operator-Checkliste (G23):** `round_index` monoton und `== last_round_index + 1` (außer explizitem Recover-Pfad); `scenario_slug` unverändert; `prior_workflow_run_id` = letzter **Merge-grüner** Run; Szenario-`space_version`/`dataset_fingerprint` passen zum geladenen Archiv; `stop_recommended` gelesen. **Harte Validierung im Merge:** Abweichungen führen zum Abbruch, nicht zur Warnung.
+**Operator-Checkliste (G23):** Auto-Chain setzt `round_index` und `prior_workflow_run_id` selbst. Beim manuellen Fortsetzen: `round_index` monoton und `== last_round_index + 1` (außer explizitem Recover-Pfad); `scenario_slug` unverändert; `prior_workflow_run_id` = letzter **Merge-grüner** Run; Szenario-`space_version`/`dataset_fingerprint` passen zum geladenen Archiv; `stop_recommended` gelesen. Kette abbrechen: laufenden Run und bereits wartende Folgerunde abbrechen. **Harte Validierung im Merge:** Abweichungen führen zum Abbruch, nicht zur Warnung.
 
-**Mehrere Runden in einem Actions-Run (Status):** Derzeit **nicht umgesetzt**. `pareo-round.yml` und `pareo-mock.yml` führen pro Workflow-Run genau **eine** Runde aus (`round_index` ist Input; Jobs `plan` → Matrix-`shard` → `merge`). Mehrere Runden in einem Prozess gibt es nur lokal über `pareo run-local --rounds N`; `scripts/run_until_stop.sh` dispatcht extern nacheinander mehrere Workflow-Runs. Ein Loop innerhalb eines Actions-Jobs wäre möglich (z. B. `pareo run-local --rounds N` oder ein neuer Subcommand), verliert aber die parallele Shard-Matrix und unterliegt der 6-h-Grenze für die gesamte Rundenkette; siehe §16.9 für Optionen und Empfehlung.
+**Mehrere Runden in Actions (Status):** Auto-Chain ist umgesetzt (§16.9). `pareo-round.yml` und `pareo-mock.yml` führen pro Workflow-Run genau **eine** Runde aus (`round_index` ist Input; Jobs `plan` → Matrix-`shard` → `merge`). Danach kann der Merge die Folgerunde als neuen Run dispatchen. Mehrere Runden in einem Prozess gibt es lokal über `pareo run-local --rounds N`. `scripts/run_until_stop.sh` bleibt der externe Fallback und setzt `auto_chain=false`. Ein Loop innerhalb eines Actions-Jobs wäre möglich, verliert aber die parallele Shard-Matrix und unterliegt der 6-h-Grenze für die gesamte Rundenkette.
 
-**Nicht v1:** Automatisches Committen von `out/` auf einen Bot-Branch; `repository_dispatch`-Kette ohne manuellen `gh`-Schritt; mehrere Runden in einem Workflow-Run (v2-Option, §16.9).
+**Nicht v1:** Automatisches Committen von `out/` auf einen Bot-Branch; mehrere Runden in einem Workflow-Run. Auto-Chain über `workflow_dispatch` aus dem Merge ist der Produktionsweg (§16.9).
 
 ```mermaid
 sequenceDiagram
@@ -1066,7 +1068,7 @@ sequenceDiagram
     Sh-->>Mg: needs alle Shards
     Mg->>Mg: merge-round k=0
     Mg->>Art: pareo-state-round-0 global + next_regions.json
-    Dev->>GH: workflow_dispatch round_index=1, prior_run_id optional
+    Mg->>GH: auto_chain dispatch round_index=1, prior_run_id=aktueller Run
     GH->>Art: download state-round-0 oder pareo-archive-scenario_slug
     GH->>Sh: run-shard aus next_regions.json
     Sh->>Art: trials-round-1-shard-i.csv
@@ -1133,7 +1135,8 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - [x] v1.1: Shard-Sampler `lhs|sobol|nsga2|auto` + `sampler_threshold` (G19, Mock-Benchmark), optionales `pareto.epsilon_auto` (G17); G26 geschlossen (beliebige Evals, keine `eval.invocation`-/Arg-Prüfung)
 - [x] v2 (Pareo-Kern): Seed-Hoheit **A** umgesetzt (§16): `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`, Provenance/Hash, Validierung, Mock/Tests
 - [ ] v2 (Dashboard `sdo-eval`): `#pareo` schreibt v2-Szenarien (`{seed}`, `source=pareo`, `per_seed`, `per_objective`) und entfernt Legacy-`eval.invocation`
-- [ ] v2 (optional/später): Multi-Round in einem Actions-Run (§16.9), G4/`split` (§16.10), G13-Rollback, G18/G17/G12/G25
+- [x] v2: Auto-Chain in GitHub Actions (§16.9): ein Run pro Runde, Merge dispatcht die Folgerunde bis `stop_recommended`
+- [ ] v2 (optional/später): Single-Job-Loop in Actions (§16.9 B), G4/`split` (§16.10), G13-Rollback, G18/G17/G12/G25
 
 ---
 
@@ -1145,7 +1148,7 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 
 **Warum A als erster v2-Schritt:** generisch für beliebige Evals (kein Sondervertrag für `sdo-eval`), keine Änderung an der Eval-Ausgabe nötig, Seed-Politik und Aggregation sind vollständig in Pareo reproduzierbar und hashbar. Preis: `K` Prozessstarts inkl. Laden/Report pro Seed. Das ist akzeptiert; bei sehr schnellen Evals kann später **Variante B** (ein Prozess mit expliziter Seed-Liste, z. B. `sdo-eval --seeds 11,23,47` + `per_seed.csv`) als optionale Effizienzstufe ergänzt werden. B ist **kein** Bestandteil des ersten v2-Schnitts.
 
-**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Offen sind die Dashboard-Umstellung in `sdo-eval` (§16.8) und Multi-Round in einem Actions-Run (§16.9, nicht Bestandteil dieses Schnitts).
+**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Auto-Chain in Actions ist umgesetzt (§16.9). Die Dashboard-Commands in `sdo-eval` beschreiben den Kettenstart. Offen bleibt die v2-Szenario-Umstellung (§16.8), falls das Dashboard dort noch Legacy schreibt.
 
 ### 16.1 Schema: Seed-Übergabe und Anzahl Seeds
 
@@ -1282,19 +1285,21 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 - Neue Dashboard-Szenarien schreiben den v2-Modus: `eval.args` mit `--seed {seed}` (bei `sdo-eval` ggf. explizit `--n-repeats 1`), `eval.n_repeats=K`, `eval.seed_base=0`, `eval.repeat_rows=per_seed`, `repeat_aggregation.source=pareo`, `per_objective` (Qualität `penalized-median` mit Parameter `0.0` bzw. `median`, `elapsed_s` → `mean`). Kein `eval.invocation`-Feld.
 - **Parität:** Qualitäts-KPIs bleiben Median über Seeds, `elapsed_s` bleibt Mittel — identisch zur heutigen `sdo-eval`-`summary.csv`-Semantik, nur die Aggregation liegt jetzt in Pareo.
 - **Legacy:** `source=eval` bleibt als Auswahl/Bestandsmodus unterstützt; das alte `eval.invocation`-Schreiben im Dashboard kann im Zuge der v2-Umstellung entfallen (Legacy-Szenarien werden weiter ignoriert/geladen, siehe §14.6).
-- Copy-paste-Workflow-Aufruf und Szenario-Slot bleiben unverändert.
+- Szenario-Slot bleibt unverändert. Der Copy-paste-Aufruf mit `round_index=0` startet die Auto-Chain (§16.9); Einzelrunde braucht `-f auto_chain=false`.
 
 ### 16.9 Mehrere Runden innerhalb eines GitHub-Actions-Runs
 
-**Status:** **nicht umgesetzt.** Belege im Repo: `pareo-round.yml` und `pareo-mock.yml` nehmen `round_index` als Input und führen genau eine Runde aus (Jobs `plan` → Matrix-`shards` → `merge`). Mehrere Runden in einem Prozess kann nur `pareo run-local --rounds N` (lokal); `scripts/run_until_stop.sh` dispatcht extern nacheinander mehrere Workflow-Runs bis `stop_recommended=true`. Es gibt keinen In-Action-Loop über Runden.
+**Status:** **Auto-Chain umgesetzt.** `pareo-round.yml` und `pareo-mock.yml` führen pro Workflow-Run weiterhin genau eine Runde aus (Jobs `plan` → Matrix-`shards` → `merge`). Nach erfolgreichem Merge und Artifact-Upload kann der Merge-Job die Folgerunde per `workflow_dispatch` starten. Parallel bleibt die Shard-Matrix erhalten; das 6-h-Hosted-Limit gilt weiter pro Job. Mehrere Runden in einem Prozess kann lokal `pareo run-local --rounds N`. `scripts/run_until_stop.sh` bleibt Fallback und setzt `auto_chain=false`.
 
 | Option | Vorgehen | Trade-off |
 |--------|----------|-----------|
-| **A – Ein Workflow-Run pro Runde (Status quo, empfohlen für Produktion)** | `pareo-round.yml` pro Runde; `run_until_stop.sh` oder manuelles `workflow_dispatch` verkettet; Shards als parallele Matrix; State/Archiv als Artefakte zwischen Runs. | Maximale Parallelität, 6-h-Hosted-Limit gilt pro Runde/Job, abbrechbar/fortsetzbar, saubere Audit-/Artefaktkette, `prior_workflow_run_id`/Archiv-Fallback. |
+| **A – Ein Workflow-Run pro Runde plus Auto-Chain (Produktion)** | `pareo-round.yml` pro Runde; Merge dispatcht bei `auto_chain=true` die Folgerunde; Shards als parallele Matrix; State/Archiv als Artefakte zwischen Runs. | Maximale Parallelität, 6-h-Hosted-Limit gilt pro Runde/Job, abbrechbar/fortsetzbar, saubere Audit-/Artefaktkette, `prior_workflow_run_id`/Archiv-Fallback. Ein Start reicht bis `stop_recommended`. |
 | **B – Ein Job mit lokalem Runden-Loop (optional, später)** | Ein Workflow-Job ruft z. B. `pareo run-local --rounds N --out-dir out` (oder neuen Subcommand) auf; Shards laufen sequentiell im selben Job. | Nur ein Dispatch/Kontext, aber **keine** parallele Shard-Matrix, gesamte Rundenkette gegen die 6-h-Hosted-Grenze; bei langen Läufen ungeeignet. Sinnvoll für Mock-CI, sehr schnelle Evals oder Self-hosted-Runner. |
 | C – Matrix über Runden | GitHub-Matrix mit einem Job pro Runde. | Matrix-Jobs haben keine sequentielle Abhängigkeit (Runde k+1 braucht Merge von k); ohne externen Orchestrator/Reusable-Workflow nicht tragfähig. Verworfen. |
 
-**Empfehlung:** A bleibt Produktionsdefault. Option B höchstens als explizit opt-in für kleine/schnelle Szenarien oder Self-hosted einführen; dabei müssen pro Runde neues `run_id`, `out/`-Persistenz, `stop_recommended`-Abbruch und Artefakt-Upload (mindestens am Ende, besser pro Runde) erhalten bleiben. Ein Auto-Dispatch von Runde k+1 aus Runde k per API ist nicht nötig und bleibt außerhalb des v1/v2-Standards.
+**Auto-Chain-Vertrag:** Inputs `auto_chain` (Eval-Workflow Default `true`, Mock Default `false` und nur bei `workflow_dispatch`) und `chain_max_rounds` (Default `50`, Runden 0 bis 49). Dispatch nur wenn Merge und alle Shards erfolgreich, `stop_recommended=false` und `round_index + 1 < chain_max_rounds`. Weitergabe: `scenario`, `round_index+1`, `prior_workflow_run_id`, `archive_fallback`, Eval-Refs, `auto_chain`, `chain_max_rounds`, derselbe Git-Ref. Drei Dispatch-Versuche; danach bleibt die gemergte Runde erhalten und der Merge-Job wird rot. `GITHUB_TOKEN` mit `actions: write` im Merge-Job reicht. Mock-Push/PR ketten nie.
+
+**Empfehlung:** A ist Produktionsdefault. Option B höchstens als explizit opt-in für kleine/schnelle Szenarien oder Self-hosted; dabei müssen pro Runde neues `run_id`, `out/`-Persistenz, `stop_recommended`-Abbruch und Artefakt-Upload erhalten bleiben.
 
 ### 16.10 Weitere v2-Bausteine (priorisiert)
 
@@ -1310,4 +1315,4 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 | **G25 Docker-Image** | Optionale Betriebsstufe; Toolchain-Cache ist umgesetzt. |
 | **Dashboard-Legacy-Cleanup** | `sdo-eval` schreibt noch Legacy-`eval.invocation`; kann bei v2-Umstellung entfernt werden (Pareo ignoriert die Felder bereits). |
 
-**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) erledigt, Dashboard-Umstellung (§16.8) offen; (2) G4 + `split`; (3) G13; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Multi-Round-in-einem-Actions-Run (§16.9) bleibt getrennt und optional.
+**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) erledigt, Dashboard-Umstellung (§16.8) offen; (2) G4 + `split`; (3) G13; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Auto-Chain (§16.9 A) ist umgesetzt; der Single-Job-Loop (§16.9 B) bleibt optional.

@@ -45,7 +45,7 @@ pareo/
 | Rust, direkt | Kein Python-Prototyp für den Orchestrator |
 | Subprozess | Kein Link gegen `sdo` / `mtree` |
 | Modell B | Shards = Regionen, teure Evals, **GitHub Actions**-Matrix (§10.0); Zustand = Artifacts + CSV |
-| Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, `gh` pro Runde (G23), v1.1 `scripts/run_until_stop.sh` |
+| Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, ein Run pro Runde; Auto-Chain im Merge (`auto_chain` Default `true`, `chain_max_rounds` Default `50`); Einzelrunde `-f auto_chain=false`; Fallback `scripts/run_until_stop.sh` mit `auto_chain=false` |
 | `fill_regions` | Default `false`: freie Slots bleiben leer; `true` füllt alle Slots bis `max_regions` mit `explore` |
 | `birth_footprint` | Startbox `center ± L/2`; `L < L_min` ist definitiv und wird nicht von `last_chance` überstimmt; `last_chance` lässt `L` unverändert |
 | `run_id` | Neue UUID pro `plan-round`/Runde; `next_regions.json` trägt keine `run_id` weiter; Resample-Status pro Trial zurückgesetzt |
@@ -80,10 +80,12 @@ pareo/
 ## Surfaces synchron halten
 
 - CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, `eval.n_repeats`, `eval.seed_base`, `eval.repeat_rows`, `repeat_aggregation.source`/`repeat_agg`/`repeat_agg_param`/`per_objective`, `{seed}`-/`{out_dir}`-Platzhalter in `eval.args`, Legacy `eval.invocation`/`eval.forbidden_args` werden ignoriert, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
+- GA-Inputs: `auto_chain` (`pareo-round.yml` Default `true`, `pareo-mock.yml` Default `false` und nur `workflow_dispatch`), `chain_max_rounds` (Default `50`, Runden 0 bis 49). Fachlicher Stopp bleibt `stop.max_rounds` im Szenario.
 - CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. `trials.csv` enthält `eval_seeds` (Semikolon-Liste, auch bei Fehlern/Timeouts); v2-Rohdaten je Seed unter `trial-<t>/seed-<s>/`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
-- GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true`
+- GA-Workflow: `pareo-round.yml` dispatcht nach erfolgreichem Merge die Folgerunde, bis `stop_recommended=true` oder `chain_max_rounds`. Merge-Job braucht `actions: write`.
+- GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true` und setzt immer `auto_chain=false`
 - GA-Workflow + Szenario unter `ci/scenarios/`; Eval-GA `prepare-data` für `sdo-data`-Checkout und gitignored `external/`-Cuts
-- Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, optional `pareto.epsilon_auto` (Fixture: `ci/scenarios/dashboard_v030_smoke.json`; Legacy `eval.invocation` wird ignoriert). Dashboard schreibt derzeit noch Legacy `source=eval`; v2-Umstellung (§16.8) steht aus. Der Kern bleibt namensunabhängig.
+- Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, optional `pareto.epsilon_auto` (Fixture: `ci/scenarios/dashboard_v030_smoke.json`; Legacy `eval.invocation` wird ignoriert). Dashboard schreibt derzeit noch Legacy `source=eval`; v2-Umstellung (§16.8) steht aus. Der `round_index=0`-Aufruf startet die Auto-Chain; Einzelrunde braucht `-f auto_chain=false`. Der Kern bleibt namensunabhängig.
 
 ## Nicht in diesem Repo
 

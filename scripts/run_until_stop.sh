@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # G23 wrapper: dispatch pareo-round.yml rounds until merge_meta.json says stop.
+# pareo-round.yml can auto-chain itself (auto_chain default true). This script
+# always passes auto_chain=false so the workflow does not start a second chain.
 set -euo pipefail
 
 usage() {
@@ -9,6 +11,8 @@ usage: run_until_stop.sh <scenario> [options]
 Dispatches pareo-round.yml for round_index = start, start+1, ... and stops when
 round-<k>/merge_meta.json reports stop_recommended=true. Each follow-up round
 receives the previous successful merge run as prior_workflow_run_id.
+Every dispatch sets auto_chain=false. The workflow can otherwise chain itself;
+this script remains the external controller and fallback.
 
 Options:
   --repo OWNER/REPO      GitHub repository (default: $PAREO_REPO or 5imonk/pareo)
@@ -91,7 +95,7 @@ prior="$prior_run_id"
 
 for ((dispatched = 0; dispatched < max_rounds; dispatched++)); do
   dispatch=(gh workflow run "$workflow" --repo "$repo" --ref "$ref"
-    -f "scenario=$scenario" -f "round_index=$round")
+    -f "scenario=$scenario" -f "round_index=$round" -f "auto_chain=false")
   if [[ "$round" != "0" && -n "$prior" ]]; then
     dispatch+=(-f "prior_workflow_run_id=$prior")
   fi

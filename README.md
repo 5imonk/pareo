@@ -2,14 +2,14 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19) und optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: Pareo ist auf beliebige Evals anwendbar, Vertrag sind nur zwei Zielspalten in der Eval-CSV. **v2 (Pareo-Kern umgesetzt):** Seed-Hoheit bei Pareo (`source=pareo`), ein Eval-Subprozess pro Seed, `{seed}`-Platzhalter und sense-aware Aggregation pro Objective; Spezifikation/Status in [`KONZEPT.md`](KONZEPT.md) §16. Die Dashboard-Umstellung in `sdo-eval` steht noch aus.
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Auto-Chain in GitHub Actions: ein Start von `pareo-round.yml` läuft bis `stop_recommended=true`; der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) bleibt Fallback. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19) und optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: Pareo ist auf beliebige Evals anwendbar, Vertrag sind nur zwei Zielspalten in der Eval-CSV. **v2 (Pareo-Kern umgesetzt):** Seed-Hoheit bei Pareo (`source=pareo`), ein Eval-Subprozess pro Seed, `{seed}`-Platzhalter und sense-aware Aggregation pro Objective; Spezifikation/Status in [`KONZEPT.md`](KONZEPT.md) §16. Die Dashboard-Umstellung in `sdo-eval` steht noch aus.
 
 ## Kurz
 
 - Ruft ein beliebiges Eval-Binary (z. B. `sdostream-clust-eval`) als Subprozess auf und liest zwei deklarierte Ziel-Spalten aus dessen CSV. Im Legacy-Pfad `source=eval` sind Eval-Interna (Suche, Seeds, Aggregation) Sache des Anwenders; mit v2 `source=pareo` steuert Pareo die Modell-Seeds (`{seed}`, `K` Subprozesse pro Trial) und aggregiert sense-aware.
 - **Merge** baut kumulative Front, Archiv und `next_regions.json` für die nächste Runde.
 - Kein zentrales Optuna/Ray-Storage; **Infrastruktur-First** (ephemere CI-Runs).
-- Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator manuell oder mit `scripts/run_until_stop.sh`, bis `stop_recommended=true`.
+- Eine GA-Runde ist ein Workflow-Run. Ein Start von Runde 0 verkettet die Folgerunden in Actions bis `stop_recommended=true`. Einzelrunde: `-f auto_chain=false`. `scripts/run_until_stop.sh` bleibt Fallback.
 - Das Dashboard in `sdo-eval` (`#pareo`) schreibt One-shot-Szenarien nach `ci/scenarios/` und zeigt copy-paste Commands ohne Secrets.
 
 ## Dokumentation
@@ -53,9 +53,11 @@ python3 tests/test_ci_prepare_data.py   # Cut→Provider über Fixture-Manifest
 
 CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/eval_contract.rs` (generischer Eval-Vertrag), `tests/eval_subprocess.rs` (Subprozess, v2 Seed-Gruppe/Timeout/Aggregation), `tests/mock_e2e.rs` (v2 Mock-E2E inkl. `eval_seeds`), `tests/provenance.rs` (`eval_seeds` auch im Fehlerfall).
 
-## Eval-GA, eine Runde pro Run
+## Eval-GA, Auto-Chain bis zum Stopp
 
-Echter Eval-Lauf, manuell, eine Runde:
+Ein Workflow-Run bleibt eine Runde. `pareo-round.yml` dispatcht nach erfolgreichem Merge selbst die Folgerunde, solange `auto_chain=true` (Default), alle Shards erfolgreich waren, `stop_recommended=false` und `round_index + 1 < chain_max_rounds` (Default 50, also Runden 0 bis 49). Der fachliche Stopp bleibt `stop.max_rounds` im Szenario. Nach dem Start muss kein lokaler Rechner weiterlaufen.
+
+Echter Eval-Lauf, ein Start für die ganze Kette:
 
 ```bash
 gh workflow run pareo-round.yml --ref <branch> -f scenario=eval_smoke_ci.json -f round_index=0
@@ -67,13 +69,21 @@ Produktives Synth-Szenario (`h_ami` max, `elapsed_s` min, 4 Regionen × 8 Trials
 gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=0
 ```
 
-Folgerunde `k+1` mit dem letzten **grünen Merge-Run**. `round_index` muss `last_round_index + 1` sein:
+Nur eine Runde:
+
+```bash
+gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=0 -f auto_chain=false
+```
+
+Manuelles Fortsetzen nach Abbruch mit dem letzten **grünen Merge-Run**. `round_index` muss `last_round_index + 1` sein:
 
 ```bash
 gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json -f round_index=1 -f prior_workflow_run_id=<run-id>
 ```
 
-Nach dem Merge `round-<k>/merge_meta.json` lesen. Bei `stop_recommended=true` keine Folgerunde ohne Override. v1 startet jede Runde als eigenen `workflow_dispatch`. Der v1.1-Wrapper `scripts/run_until_stop.sh` dispatcht Runden automatisch, wartet auf den Merge und übergibt `prior_workflow_run_id`; kein Always-on-Scheduler.
+Kette abbrechen: laufenden Run und bereits wartende Folgerunde abbrechen. Während einer Kette dasselbe Szenario nicht parallel starten. Studien möglichst auf Tag oder unverändertem Branch, weil Folgerunden denselben `--ref` neu auschecken. Die Workflow-Datei muss auf dem Default-Branch liegen; das Repo muss `actions: write` für den Merge-Job zulassen.
+
+Fallback mit lokal laufendem Host: `scripts/run_until_stop.sh` dispatcht jede Runde selbst, wartet auf den Merge und setzt `auto_chain=false`, damit der Workflow keine zweite Kette startet.
 
 ```bash
 scripts/run_until_stop.sh synth_nonstat_ci.json --ref main --max-rounds 4
@@ -81,7 +91,13 @@ scripts/run_until_stop.sh synth_nonstat_ci.json --ref main --max-rounds 4
 scripts/run_until_stop.sh synth_nonstat_ci.json --ref main --start-round 2 --prior-run-id <run-id>
 ```
 
-Der Wrapper bricht bei fehlgeschlagenem Workflow-Run oder fehlendem Artifact ab, liest `stop_recommended`/`stop_reasons` aus `merge_meta.json` und respektiert bei `stop_recommended=true` einen Stopp (Fortsetzen nur mit `--ignore-stop`). `--dry-run` zeigt die geplanten Dispatches. `trials_per_shard_mode: auto` berechnet `trials_per_shard = max(1, floor(auto_trials_safety × shard_wall_budget_s / t_eff))` aus `expected_trial_elapsed_s` bzw. ab `use_archive_p95_after_round` aus dem Archiv-`p95(elapsed_s)` (§5.4); `fill_regions` ist per Default `false`.
+Der Wrapper bricht bei fehlgeschlagenem Workflow-Run oder fehlendem Artifact ab, liest `stop_recommended`/`stop_reasons` aus `merge_meta.json` und respektiert bei `stop_recommended=true` einen Stopp (Fortsetzen nur mit `--ignore-stop`). `--dry-run` zeigt die geplanten Dispatches inklusive `auto_chain=false`. `trials_per_shard_mode: auto` berechnet `trials_per_shard = max(1, floor(auto_trials_safety × shard_wall_budget_s / t_eff))` aus `expected_trial_elapsed_s` bzw. ab `use_archive_p95_after_round` aus dem Archiv-`p95(elapsed_s)` (§5.4); `fill_regions` ist per Default `false`.
+
+Mock-Kette testen, nur per `workflow_dispatch` (`auto_chain` dort Default `false`):
+
+```bash
+gh workflow run pareo-mock.yml --ref <branch> -f scenario=mock_smoke.json -f round_index=0 -f auto_chain=true -f chain_max_rounds=2
+```
 
 Der Workflow baut `sdostream-clust-eval` einmal pro Toolchain-SHA (`sdo-eval` Branch `eval/standalone`, `sdo`, `mtree`) und cached `dist/` per `actions/cache`; bei Cache-Hit entfallen Cross-Repo-Checkouts und Build, die Shards laden das versionierte Artifact. Parallel materialisiert `prepare-data` das Szenario-Dataset: Checkout von `sdo-data`, bei `external/…` Fetch nur der benötigten Provider über `providers/fetch.py`, Cache der Cuts, Artifact nur der benötigten Dateien. Committed Streams unter `synthetic/`, `real/` und `example/` brauchen keinen Fetch. Binary- und Datenpfade setzt `scripts/ci_prepare_eval_scenario.py` absolut. Fehlt die Datei, bricht der Job ab. Die Shard-Matrix folgt `n_regions` aus dem Plan; Shard-Jobs haben 350 Minuten Timeout. Mock-CI bleibt getrennt. Private Cross-Repo-Checkouts brauchen wie bei `sdo-eval` ggf. `DATA_TOKEN`.
 
@@ -107,7 +123,7 @@ Platzhalter `__EVAL_BINARY__` und `__DATA_DIR__` ersetzt `scripts/ci_prepare_eva
 
 Referenz mit Rate als zweitem Ziel: [`ci/scenarios/synth_nonstat_rate_ci.json`](ci/scenarios/synth_nonstat_rate_ci.json) (`h_ami` max, `target_sampling_rate` min, Suche 0.05–0.4).
 
-Runde 0, Folgerunde und Pull stehen im Commands-Dialog. Nach dem Merge `stop_recommended` in `merge_meta.json` lesen. Falsches `round_index` bricht den Plan-Job ab.
+Runde 0, manuelles Fortsetzen und Pull stehen im Commands-Dialog. Der Start mit `round_index=0` verkettet bis `stop_recommended`. Falsches `round_index` bricht den Plan-Job ab.
 
 ## Lokaler Eval-Rauchtest
 
