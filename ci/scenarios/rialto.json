@@ -1,7 +1,7 @@
 {
   "scenario_slug": "rialto",
   "space_version": "1",
-  "scenario_seed": 11,
+  "scenario_seed": 117656,
   "objectives": [
     {
       "name": "h_ami",
@@ -34,7 +34,7 @@
         "name": "k",
         "role": "search",
         "lo": 250,
-        "hi": 500,
+        "hi": 600,
         "mode": "log_int",
         "log_base": 2
       },
@@ -146,12 +146,11 @@
       "h_ami",
       "target_sampling_rate"
     ],
-    "repeat_rows": "aggregated",
-    "n_repeats": 7,
+    "repeat_rows": "per_seed",
+    "n_repeats": 5,
+    "seed_base": 1714086503,
     "identity": {
-      "file": "external/rialto.arff",
-      "seed": "1714086503",
-      "n_repeats": "7"
+      "file": "external/rialto.arff"
     },
     "args": [
       "--data-dir",
@@ -165,18 +164,25 @@
       "--compute-ts",
       "false",
       "--seed",
-      "1714086503",
+      "{seed}",
       "--n-repeats",
-      "7"
-    ],
-    "invocation": {
-      "mode": "single_shot",
-      "calls_per_trial": 1
-    }
+      "1"
+    ]
   },
   "repeat_aggregation": {
-    "source": "eval",
-    "repeat_agg": "identity"
+    "source": "pareo",
+    "repeat_agg": "median",
+    "repeat_agg_param": 0.5,
+    "per_objective": {
+      "h_ami": {
+        "repeat_agg": "penalized-median",
+        "repeat_agg_param": 0.0
+      },
+      "target_sampling_rate": {
+        "repeat_agg": "penalized-median",
+        "repeat_agg_param": 0.0
+      }
+    }
   },
   "dataset": {
     "rel_path": "external/rialto.arff"
@@ -184,16 +190,16 @@
   "eval_timing": {
     "profile": "custom",
     "runner_class": "hosted",
-    "expected_trial_elapsed_s": 30.0,
-    "trial_elapsed_upper_s": 180.0,
-    "trial_timeout_s": 120.0,
+    "expected_trial_elapsed_s": 300.0,
+    "trial_elapsed_upper_s": 1800.0,
+    "trial_timeout_s": 600.0,
     "shard_wall_budget_s": 1800,
     "job_overhead_s": 180,
-    "trials_per_shard": 20,
+    "trials_per_shard": 50,
     "trials_per_shard_mode": "fixed"
   },
   "max_regions": 20,
-  "trials_per_shard": 20,
+  "trials_per_shard": 50,
   "explore_fraction": 0.5,
   "refine_fraction": 0.65,
   "wide_fraction": 0.35,
@@ -202,11 +208,11 @@
     "l_init": 0.8
   },
   "stop": {
-    "max_rounds": 6,
+    "max_rounds": 4,
     "hv_eps": 0.01,
     "hv_patience": 2
   },
   "max_proposal_resamples": 32,
-  "sampler": "auto",
+  "sampler": "nsga2",
   "sampler_threshold": 8
 }
