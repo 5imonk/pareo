@@ -150,8 +150,28 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 
 - Änderungen nur am Eval-Workflow triggern `pareo-mock.yml` nicht. Bei Bedarf den Pfadfilter um `.github/workflows/pareo-round.yml` ergänzen.
 
+### P3-8 Multimodaler Stresstest
+
+**Dateien:** `src/mock_eval.rs`, `ci/scenarios/g20_mock.json`, `trials/G20.md`, `KONZEPT.md` §14.7
+
+- **Ist:** G20 prüft HV gegen globales LHS auf dem invertierten ZDT1-Segment. Die Fläche ist analytisch und billig, aber im Wesentlichen unimodal: übrige Dimensionen erhöhen nur `g`.
+- **Soll:** Ein zweites, billiges 2-Ziel-Mock mit mehreren Parametern und mehreren lokalen Pareto-Fronten. Nur ein Becken ist global gut; mindestens ein attraktives Becken ist dominiert; ein klar schlechtes Gebiet soll früh verlassen werden.
+- **Messgrößen:** Abdeckung in Runde 0 über den ganzen Raum; Anteil Trials in bekannten guten vs. schlechten Boxen über die Runden; ob alle guten Becken in der Front auftauchen; Vergleich gegen globales Sobol/LHS bei gleichem Budget; Ablation `w_hv=0` und `explore_fraction`.
+- **Lauf:** lokal mit Mock oder Mini-Eval-CLI, ohne SDOstream. ZDT4 oder ein eigenes Mock mit mehreren Gauß-Becken reichen.
+
+### P3-9 Parameterdoku neben `README.md`
+
+**Dateien:** `README.md`, `KONZEPT.md`, `src/config.rs`
+
+- `README.md` fasst das Szenario knapp; `KONZEPT.md` bleibt die Spezifikation.
+- Offen: `PARAMETER.md` als Operator-Doku jedes Szenariofelds mit Default, Wirkung und Wechselwirkung. Defaults aus `src/config.rs`.
+- Abschnitte: Identität, Suchraum, Eval-Vertrag und v2-Seeds, Aggregation, Sampler, ε/HV, Timing, Regionen/Score/`fill_regions`, Stopp, CLI/GA-Inputs, Artefakt-Dateien.
+
 ## Offene Themen außerhalb dieses Repos / zurückgestellt
 
 - **Dashboard v2 (§16.8):** `sdo-eval`-Dashboard schreibt noch Legacy `source=eval`; Umstellung auf `source=pareo` steht aus. Pareo unterstützt beide Pfade; Legacy-`eval_identity` bleibt bewusst unverändert.
 - **§16.10 v2-Ausbaustufen:** Kategorien↔Regionen (G4), `split`-Operator, Rollback/Replay (G13), optionale Seed-Variante B mit Seed-Liste.
 - **Archiv-Fallback ohne State:** Lineage-/Regions-Historie wird naturgemäß nicht rekonstruiert (`recover_plan` startet Regionen auf Archivpunkten); bei Interpretation von `recovered_from=archive` berücksichtigen.
+- **UI-Start einer Studie:** `#pareo` schreibt das Szenario und zeigt Copy-Paste; der Server ruft `gh` nicht auf. Auto-Chain braucht nur `gh workflow run pareo-round.yml -f scenario=<name>.json -f round_index=0`. `scripts/run_until_stop.sh` bleibt Host-Fallback und pollt stundenlang; ein Browser-Play soll diesen Loop nicht halten. Offen in `sdo-eval`: Commands um beide Starts ergänzen; optional lokaler Dispatch über `gh`, Status über `gh run list` / `gh run watch`. Dasselbe Szenario während einer Kette nicht parallel starten; das Szenario muss committed und gepusht sein.
+- **Laufbericht:** Nach `scripts/pull_ci.sh` liegen `pareto_front_latest.csv`, `archive.csv`, `trials.csv`, `regions.csv`, `merge_meta.json` und `next_regions.json` vor. Remote-Pareo-Läufe erscheinen in `sdo-eval` `#results` nicht. Offen: Ansicht in `sdo-eval` (Front, Archiv, Trial-Drilldown in Scatter/`summary.csv`) und/oder eigene Pareo-Ansicht (Regionen, Lineages, HV-Verlauf, Coverage). Mindestinhalt: HV-Verlauf, 2D-Front, Archiv-Tabelle, Stoppgründe, Timeout-/Fail-Anteil, Regionen pro Runde.
+- **`#pareo` Meta-Parameter:** Die Maske zeigt nur suchbare SDO-Hyperparameter (`k`, `x`, `rho`, Sampling-/Observe-Kurve, `t`, Rate, `outlier_ref_ratio`, `chi`, `zeta`, `e`, `chi_buffer`). Schalter der Trial-Seite fehlen. Pareo hängt `space.specs` automatisch als `--flag value` an; Flags außerhalb von `space.specs` und `eval.args` bleiben Eval-Defaults. Deshalb bleibt `--weighted-observe` bei `false`. Observe-Kurvenparameter können dann wirkungslos gesucht werden. Offen in `sdo-eval`: Trial-Seiten-Flags als feste Studienwerte nach `eval.args` schreiben, mindestens `weighted_sampling`, `weighted_observe`, `sample_repair`, `ratio_agg`, `observe_ratio_agg`, `batch_mode`, `chunk_size`, Outlier-Aggregation, Label-Flags, `horizon`, `window`, `score_offset`; optional `reverse_warmup`, `initial_points`. Boolesche Schalter später als `list` mit `true`/`false` suchbar machen.
