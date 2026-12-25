@@ -523,6 +523,11 @@ pub fn run_shard(
     let trial_est_s = scenario
         .effective_trial_elapsed_s(archive_p95)
         .min(timeout.as_secs_f64().max(1e-9));
+    let trial_eval_seeds = if scenario.uses_pareo_seeds() {
+        scenario.eval_seed_block()
+    } else {
+        Vec::new()
+    };
     let mut trials = Vec::new();
 
     for trial_index in 0..n_trials {
@@ -629,6 +634,7 @@ pub fn run_shard(
             dataset_fingerprint: fp.clone(),
             pareo_version: PAREO_VERSION.into(),
             scenario_seed: scenario.scenario_seed,
+            eval_seeds: trial_eval_seeds.clone(),
             shard_seed: Some(sseed),
             error_reason: last_reason,
             params: resolved
@@ -652,10 +658,10 @@ pub fn run_shard(
                         trial.elapsed_s = elapsed_s;
                         trial.error_reason = None;
                     }
-                    EvalOutcome::Timeout { elapsed_s } => {
+                    EvalOutcome::Timeout { elapsed_s, reason } => {
                         trial.status = TrialStatus::Timeout;
                         trial.elapsed_s = elapsed_s;
-                        trial.error_reason = Some("timeout".into());
+                        trial.error_reason = Some(reason);
                     }
                     EvalOutcome::EvalError { reason, elapsed_s } => {
                         trial.status = TrialStatus::EvalError;
@@ -1414,12 +1420,9 @@ pub fn run_global_lhs(
         let outcome = eval.evaluate(&p.values, &work, timeout);
         let (status, obj, elapsed, reason) = match outcome {
             EvalOutcome::Ok { obj, elapsed_s } => (TrialStatus::Ok, obj, elapsed_s, None),
-            EvalOutcome::Timeout { elapsed_s } => (
-                TrialStatus::Timeout,
-                [f64::NAN; 2],
-                elapsed_s,
-                Some("timeout".into()),
-            ),
+            EvalOutcome::Timeout { elapsed_s, reason } => {
+                (TrialStatus::Timeout, [f64::NAN; 2], elapsed_s, Some(reason))
+            }
             EvalOutcome::EvalError { reason, elapsed_s } => (
                 TrialStatus::EvalError,
                 [f64::NAN; 2],
@@ -1448,6 +1451,11 @@ pub fn run_global_lhs(
             dataset_fingerprint: fp.clone(),
             pareo_version: PAREO_VERSION.into(),
             scenario_seed: seed,
+            eval_seeds: if scenario.uses_pareo_seeds() {
+                scenario.eval_seed_block()
+            } else {
+                Vec::new()
+            },
             shard_seed: None,
             error_reason: reason,
             params: p.values,

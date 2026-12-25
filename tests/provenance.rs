@@ -2,6 +2,7 @@ use pareo::config::Scenario;
 use pareo::orchestrator::{merge_round, plan_round, run_local, run_shard, validate_space};
 use pareo::trial::{read_trials, write_trials, TrialStatus};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 fn mock_scenario() -> PathBuf {
@@ -128,4 +129,64 @@ fn validate_space_fails_when_declared_dataset_file_is_missing() {
         .unwrap_err()
         .to_string();
     assert!(shard_err.contains("Dataset-Datei fehlt"), "{shard_err}");
+}
+
+#[test]
+fn v2_failed_trial_still_logs_attempted_eval_seeds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("failing-eval.sh");
+    fs::write(
+        &bin,
+        "#!/usr/bin/env bash\necho 'seed run failed' >&2\nexit 4\n",
+    )
+    .unwrap();
+    let mut perm = fs::metadata(&bin).unwrap().permissions();
+    perm.set_mode(0o755);
+    fs::set_permissions(&bin, perm).unwrap();
+
+    let scenario_path = tmp.path().join("v2_fail.json");
+    fs::write(
+        &scenario_path,
+        format!(
+            r#"{{
+              "scenario_slug": "v2-fail-provenance",
+              "space_version": "1",
+              "objectives": [{{"name":"f1","sense":"max"}},{{"name":"f2","sense":"min"}}],
+              "space": {{"specs": [
+                {{"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0}}
+              ]}},
+              "eval": {{
+                "binary": "{}",
+                "csv": "summary.csv",
+                "csv_columns": ["f1","f2"],
+                "repeat_rows": "per_seed",
+                "n_repeats": 2,
+                "seed_base": 10,
+                "args": ["--seed", "{{seed}}"]
+              }},
+              "repeat_aggregation": {{
+                "source": "pareo",
+                "repeat_agg": "median",
+                "repeat_agg_param": 0.0
+              }},
+              "max_regions": 1,
+              "trials_per_shard": 1
+            }}"#,
+            bin.display()
+        ),
+    )
+    .unwrap();
+
+    let out = tmp.path().join("out");
+    plan_round(&scenario_path, &out, 0, Some(42), false, false).unwrap();
+    run_shard(&scenario_path, &out, 0, 0, Some(42), false).unwrap();
+    let scen = Scenario::load(&scenario_path).unwrap();
+    let trials = read_trials(&out.join("round-0/shard-0/trials.csv"), &scen.objectives).unwrap();
+    assert!(!trials.is_empty());
+    for trial in &trials {
+        assert_eq!(trial.status, TrialStatus::EvalError);
+        assert_eq!(trial.eval_seeds, vec![10, 11]);
+        let reason = trial.error_reason.as_deref().unwrap_or("");
+        assert!(reason.contains("seed=10"), "{reason}");
+    }
 }

@@ -37,7 +37,10 @@ pub fn aggregate_column(
     }
     if source == AggSource::Eval || agg == "identity" || agg == "eval" {
         if values.len() != 1 {
-            bail!("source=eval erwartet genau eine aggregierte Zeile");
+            bail!(
+                "identity/eval erwartet genau eine aggregierte Zeile (gefunden {})",
+                values.len()
+            );
         }
         return Ok(values[0]);
     }

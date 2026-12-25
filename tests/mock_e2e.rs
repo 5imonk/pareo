@@ -67,3 +67,49 @@ fn merge_rejects_without_any_shard() {
     let err = merge_round(&scenario, out, 0, Some(1), true).unwrap_err();
     assert!(err.to_string().contains("kein Shard"));
 }
+
+#[test]
+fn mock_v2_seed_contract_runs_and_logs_eval_seeds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(scenario_path()).unwrap()).unwrap();
+    v["scenario_slug"] = serde_json::json!("mock_v2_smoke");
+    v["eval"]["repeat_rows"] = serde_json::json!("per_seed");
+    v["eval"]["n_repeats"] = serde_json::json!(3);
+    v["eval"]["seed_base"] = serde_json::json!(0);
+    v["eval"]["args"] = serde_json::json!(["--seed", "{seed}"]);
+    v["repeat_aggregation"] = serde_json::json!({
+        "source": "pareo",
+        "repeat_agg": "median",
+        "repeat_agg_param": 0.0,
+        "per_objective": {
+            "f1": {"repeat_agg": "median", "repeat_agg_param": 0.0},
+            "f2": {"repeat_agg": "mean", "repeat_agg_param": 0.0}
+        }
+    });
+    let scenario_file = tmp.path().join("mock_v2_smoke.json");
+    fs::write(&scenario_file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    validate_space(&scenario_file, false, true).unwrap();
+
+    let out = tmp.path().join("out");
+    run_local(&scenario_file, &out, 1, Some(42), true).unwrap();
+    let scen = Scenario::load(&scenario_file).unwrap();
+    let round = read_trials(&out.join("round-0/trials.csv"), &scen.objectives).unwrap();
+    assert!(!round.is_empty());
+    assert!(round.iter().all(|t| t.eval_seeds == vec![0, 1, 2]));
+    assert!(round.iter().any(|t| t.is_ok()));
+    let archive = read_trials(&out.join("global/archive.csv"), &scen.objectives).unwrap();
+    assert!(!archive.is_empty());
+    assert!(archive.iter().all(|t| t.eval_seeds == vec![0, 1, 2]));
+    let has_seed_csv = fs::read_dir(out.join("round-0/shard-0"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .any(|entry| {
+            entry.file_name().to_string_lossy().starts_with("trial-")
+                && entry.path().join("seed-0/summary.csv").exists()
+        });
+    assert!(
+        has_seed_csv,
+        "expected per-seed summary.csv under a trial dir"
+    );
+}

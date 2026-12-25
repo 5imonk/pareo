@@ -1,5 +1,5 @@
 use crate::config::Scenario;
-use crate::eval_client::{EvalBackend, EvalOutcome};
+use crate::eval_client::{run_seeded_group, EvalBackend, EvalOutcome, SeedOutcome};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -57,13 +57,55 @@ pub fn zdt1_inverted(params: &BTreeMap<String, String>, scenario: &Scenario) -> 
     [f1, f2]
 }
 
+/// v2 mock value: seed 0 is exact ZDT1; other seeds get a deterministic shift so
+/// aggregation operators are distinguishable in tests. No unseeded randomness.
+pub fn seeded_mock_values(
+    params: &BTreeMap<String, String>,
+    scenario: &Scenario,
+    seed: u64,
+) -> [f64; 2] {
+    let mut obj = zdt1_inverted(params, scenario);
+    if seed != 0 {
+        let h = crate::rng::hash_u64(&["pareo-mock-seed", &seed.to_string()]);
+        let delta = 0.001 + ((h % 1000) as f64 / 1000.0) * 0.02;
+        obj[0] += delta;
+        obj[1] += delta;
+    }
+    obj
+}
+
 impl EvalBackend for MockEvalBackend {
     fn evaluate(
         &self,
         params: &BTreeMap<String, String>,
         work_dir: &Path,
-        _timeout: Duration,
+        timeout: Duration,
     ) -> EvalOutcome {
+        if self.scenario.uses_pareo_seeds() {
+            return run_seeded_group(
+                &self.scenario,
+                work_dir,
+                timeout,
+                |seed, seed_dir, _remaining| {
+                    let start = Instant::now();
+                    let obj = seeded_mock_values(params, &self.scenario, seed);
+                    if self.write_csv {
+                        let _ = fs::create_dir_all(seed_dir);
+                        let path = seed_dir.join(&self.scenario.eval.csv);
+                        let header = format!(
+                            "{},{}\n",
+                            self.scenario.objectives[0].name, self.scenario.objectives[1].name
+                        );
+                        let row = format!("{},{}\n", obj[0], obj[1]);
+                        let _ = fs::write(path, format!("{header}{row}"));
+                    }
+                    SeedOutcome::Ok {
+                        row: vec![obj[0], obj[1]],
+                        elapsed_s: start.elapsed().as_secs_f64().max(1e-6),
+                    }
+                },
+            );
+        }
         let start = Instant::now();
         let obj = zdt1_inverted(params, &self.scenario);
         if self.write_csv {
@@ -134,6 +176,54 @@ mod tests {
                 assert!(csv.contains("f1,f2"));
             }
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn mock_pareo_seeds_loop_and_aggregate_per_objective() {
+        let mut s = scenario();
+        s.repeat_aggregation.source = crate::config::AggSource::Pareo;
+        s.repeat_aggregation.repeat_agg = "median".into();
+        s.eval.repeat_rows = Some(crate::config::RepeatRows::PerSeed);
+        s.eval.n_repeats = Some(3);
+        s.eval.seed_base = 0;
+        s.repeat_aggregation.per_objective.insert(
+            "f1".into(),
+            crate::config::ObjectiveAgg {
+                repeat_agg: "median".into(),
+                repeat_agg_param: 0.0,
+            },
+        );
+        s.repeat_aggregation.per_objective.insert(
+            "f2".into(),
+            crate::config::ObjectiveAgg {
+                repeat_agg: "mean".into(),
+                repeat_agg_param: 0.0,
+            },
+        );
+        let backend = MockEvalBackend::new(s.clone());
+        let dir = std::env::temp_dir().join("pareo-mock-pareo-seeds");
+        let _ = fs::remove_dir_all(&dir);
+        let mut p = BTreeMap::new();
+        p.insert("x0".into(), "0.25".into());
+        p.insert("x1".into(), "0.5".into());
+        let values: Vec<[f64; 2]> = (0..3)
+            .map(|seed| seeded_mock_values(&p, &s, seed))
+            .collect();
+        assert_eq!(values[0], zdt1_inverted(&p, &s));
+        assert_ne!(values[0], values[1]);
+        match backend.evaluate(&p, &dir, Duration::from_secs(1)) {
+            EvalOutcome::Ok { obj, .. } => {
+                let mut f1s: Vec<f64> = values.iter().map(|v| v[0]).collect();
+                f1s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let f2_mean = values.iter().map(|v| v[1]).sum::<f64>() / 3.0;
+                assert!((obj[0] - f1s[1]).abs() < 1e-12);
+                assert!((obj[1] - f2_mean).abs() < 1e-12);
+            }
+            other => panic!("{other:?}"),
+        }
+        for seed in 0..3 {
+            assert!(dir.join(format!("seed-{seed}/summary.csv")).exists());
         }
     }
 }

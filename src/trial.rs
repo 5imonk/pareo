@@ -62,6 +62,8 @@ pub struct Trial {
     pub pareo_version: String,
     pub scenario_seed: u64,
     #[serde(default)]
+    pub eval_seeds: Vec<u64>,
+    #[serde(default)]
     pub shard_seed: Option<u64>,
     #[serde(default)]
     pub error_reason: Option<String>,
@@ -102,6 +104,7 @@ pub fn trial_headers(objectives: &[Objective]) -> Vec<String> {
         "dataset_fingerprint".into(),
         "pareo_version".into(),
         "scenario_seed".into(),
+        "eval_seeds".into(),
         "shard_seed".into(),
         "error_reason".into(),
         "params_json".into(),
@@ -134,6 +137,11 @@ pub fn write_trials(path: &Path, objectives: &[Objective], trials: &[Trial]) -> 
             t.dataset_fingerprint.clone(),
             t.pareo_version.clone(),
             t.scenario_seed.to_string(),
+            t.eval_seeds
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(";"),
             t.shard_seed.map(|s| s.to_string()).unwrap_or_default(),
             t.error_reason.clone().unwrap_or_default(),
             serde_json::to_string(&t.params).unwrap_or_else(|_| "{}".into()),
@@ -178,6 +186,7 @@ pub fn read_trials(path: &Path, objectives: &[Objective]) -> Result<Vec<Trial>> 
     let i_fp = idx("dataset_fingerprint").context("dataset_fingerprint")?;
     let i_ver = idx("pareo_version").context("pareo_version")?;
     let i_seed = idx("scenario_seed").context("scenario_seed")?;
+    let i_eval_seeds = idx("eval_seeds");
     let i_shard_seed = idx("shard_seed");
     let i_err = idx("error_reason");
     let i_params = idx("params_json");
@@ -202,6 +211,15 @@ pub fn read_trials(path: &Path, objectives: &[Objective]) -> Result<Vec<Trial>> 
             dataset_fingerprint: rec.get(i_fp).unwrap_or("").to_string(),
             pareo_version: rec.get(i_ver).unwrap_or("").to_string(),
             scenario_seed: rec.get(i_seed).unwrap_or("0").parse().unwrap_or(0),
+            eval_seeds: i_eval_seeds
+                .and_then(|i| rec.get(i))
+                .map(|s| {
+                    s.split(';')
+                        .filter(|part| !part.is_empty())
+                        .filter_map(|part| part.parse::<u64>().ok())
+                        .collect()
+                })
+                .unwrap_or_default(),
             shard_seed: i_shard_seed
                 .and_then(|i| rec.get(i))
                 .and_then(|s| s.parse().ok()),

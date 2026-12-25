@@ -2,11 +2,11 @@
 
 Regionsbasierte **Pareto-Hyperparametersuche** (2 KPIs) über einen **Blackbox-Eval-Subprozess** — primär für **GitHub Actions**: Region = Matrix-Shard, Zustand = Artifacts + CSV.
 
-**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19) und optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: Pareo ist auf beliebige Evals anwendbar, Vertrag sind nur zwei Zielspalten in der Eval-CSV.
+**Status:** v1 lauffähig. Mock-CI, lokaler Eval-Rauchtest und produktiver Eval-GA sind durch. Die erste Synth-Studie (`synth_nonstat_ci`, 4 Runden, 128 Trials) ist abgeschlossen. Das Dashboard liegt in `sdo-eval` unter `#pareo`. Der v1.1-Wrapper `scripts/run_until_stop.sh` (G23) dispatcht Folgerunden bis `stop_recommended=true`. v1.1-Zusätze: Shard-Sampler `lhs|sobol|nsga2|auto` (G19) und optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: Pareo ist auf beliebige Evals anwendbar, Vertrag sind nur zwei Zielspalten in der Eval-CSV. **v2 (Pareo-Kern umgesetzt):** Seed-Hoheit bei Pareo (`source=pareo`), ein Eval-Subprozess pro Seed, `{seed}`-Platzhalter und sense-aware Aggregation pro Objective; Spezifikation/Status in [`KONZEPT.md`](KONZEPT.md) §16. Die Dashboard-Umstellung in `sdo-eval` steht noch aus.
 
 ## Kurz
 
-- Ruft ein beliebiges Eval-Binary (z. B. `sdostream-clust-eval`) als Subprozess auf und liest zwei deklarierte Ziel-Spalten aus dessen CSV. Eval-Interna (Suche, Seeds, Aggregation) sind Sache des Anwenders.
+- Ruft ein beliebiges Eval-Binary (z. B. `sdostream-clust-eval`) als Subprozess auf und liest zwei deklarierte Ziel-Spalten aus dessen CSV. Im Legacy-Pfad `source=eval` sind Eval-Interna (Suche, Seeds, Aggregation) Sache des Anwenders; mit v2 `source=pareo` steuert Pareo die Modell-Seeds (`{seed}`, `K` Subprozesse pro Trial) und aggregiert sense-aware.
 - **Merge** baut kumulative Front, Archiv und `next_regions.json` für die nächste Runde.
 - Kein zentrales Optuna/Ray-Storage; **Infrastruktur-First** (ephemere CI-Runs).
 - Eine GA-Runde ist ein Workflow-Run. Die Folgerunde startet der Operator manuell oder mit `scripts/run_until_stop.sh`, bis `stop_recommended=true`.
@@ -41,7 +41,8 @@ pareo run-local     --scenario … --out-dir out --rounds 2 --mock-eval
 
 - **Sampler (G19):** `sampler: lhs | sobol | nsga2 | auto` (Default `lhs`), `sampler_threshold` (Default `32`). `auto` nutzt Sobol bis einschließlich Schwellwert, darüber NSGA-II (mindestens 4 Trials/Shard); `nsga2` fällt unter 4 Trials/Shard mit Warnung auf Sobol zurück. Der effektive Sampler steht pro Shard in `shard_meta.json`. Deterministisch aus `scenario_seed`/`shard_seed`; Mock-Benchmark siehe [trials/g19_mock.md](trials/g19_mock.md). Bei Mini-Budget ist NSGA-II nicht automatisch besser als Sobol/LHS.
 - **ε-Kalibrierung (G17):** optional `pareto.epsilon_auto: { factor, min_trials, max? }`. Pro Merge wird aus den `ok`-Werten des Archivs vor der Runde `ε_i = min(factor × sample_std_i, max_i)` gesetzt, sobald `min_trials` (≥ 2, Default 5) erreicht ist; sonst gilt `pareto.epsilon` als Fallback. `merge_meta.json` loggt `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`. Default bleibt manuelles ε.
-- **Eval-Vertrag (G26, geschlossen):** Pareo startet das konfigurierte Eval-Binary pro Trial mit den aufgelösten Parametern und liest zwei deklarierte Spalten aus der CSV (`eval.csv`, `eval.csv_columns`). Ob das Eval intern sucht, mehrere Seeds mittelt oder eine unbrauchbare Kennzahl liefert, ist Verantwortung des Anwenders; Pareo prüft keine Eval-Argumente auf Suchmodi und verlangt keine `eval.invocation`-Deklaration. Alte Szenarien mit `eval.invocation`/`eval.forbidden_args` bleiben ladbar (Felder werden ignoriert). Status quo Seeds: Eval-Seeds stehen typischerweise in `eval.args` (z. B. `--seed 0 --n-repeats 5`); Pareo steuert nur seine Proposal-RNG. Pareo-kontrollierte Seeds pro Eval-Einzellauf sind v2, nicht Teil von G26.
+- **Eval-Vertrag (G26, geschlossen):** Pareo startet das konfigurierte Eval-Binary pro Trial mit den aufgelösten Parametern und liest zwei deklarierte Spalten aus der CSV (`eval.csv`, `eval.csv_columns`). Ob das Eval intern sucht, mehrere Seeds mittelt oder eine unbrauchbare Kennzahl liefert, ist Verantwortung des Anwenders; Pareo prüft keine Eval-Argumente auf Suchmodi und verlangt keine `eval.invocation`-Deklaration. Alte Szenarien mit `eval.invocation`/`eval.forbidden_args` bleiben ladbar (Felder werden ignoriert). Legacy-Seeds (`source=eval`): Eval-Seeds stehen typischerweise in `eval.args` (z. B. `--seed 0 --n-repeats 5`), Pareo steuert nur seine Proposal-RNG.
+- **Seed-Hoheit (v2, §16):** Mit `repeat_aggregation.source: "pareo"` startet Pareo pro Trial `K = eval.n_repeats` Eval-Subprozesse mit den Seeds `eval.seed_base .. eval.seed_base+K-1` (Defaults: `K=1`, `seed_base=0`). Pflicht sind `eval.repeat_rows: "per_seed"` und ein `{seed}`-Platzhalter in `eval.args`; jeder Subprozess liefert genau eine CSV-Zeile in `trial-<t>/seed-<s>/`. Alle `K` Seeds müssen ok sein (keine Teilaggregation); `trial_timeout_s` ist das Gesamtbudget der Seed-Gruppe, `elapsed_s` in `trials.csv` die Gruppen-Walltime. Die Zeilen werden sense-aware über `repeat_aggregation.per_objective` (Fallback `repeat_agg`) aggregiert, z. B. Qualität `median`/`penalized-median` mit Parameter `0.0` und `elapsed_s` mit `mean`. Aggregator-Parameter müssen endlich und ≥ 0 sein (`cvar` in `(0,1]`). `eval_identity` signiert Seed-Politik und effektive Aggregatoren für `source=pareo`; `trials.csv` loggt `eval_seeds` auch bei Fehlern/Timeouts. `source=eval` bleibt unverändert.
 
 ## Testen
 
@@ -50,7 +51,7 @@ cargo test   # MockEvalBackend, ohne SDOstream
 python3 tests/test_ci_prepare_data.py   # Cut→Provider über Fixture-Manifest
 ```
 
-CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/eval_contract.rs` (generischer Eval-Vertrag).
+CI: Workflow `.github/workflows/pareo-mock.yml` mit `MOCK_EVAL=1`, 2 Regionen × 5 Trials, kein `sdo`-Checkout. Zusätzliche Integrationstests: `tests/g17.rs` (`epsilon_auto`), `tests/g19.rs` (Sampler + Mock-Benchmark), `tests/eval_contract.rs` (generischer Eval-Vertrag), `tests/eval_subprocess.rs` (Subprozess, v2 Seed-Gruppe/Timeout/Aggregation), `tests/mock_e2e.rs` (v2 Mock-E2E inkl. `eval_seeds`), `tests/provenance.rs` (`eval_seeds` auch im Fehlerfall).
 
 ## Eval-GA, eine Runde pro Run
 
@@ -96,7 +97,7 @@ G20 (Mock, feste Seeds, gleiches Budget) läuft in `cargo test --test g20` und s
 
 Remote-only. Play schreibt ein One-shot-Szenario nach `ci/scenarios/<name>.json` in diesem Repo. Das Dashboard ruft `gh` nicht auf und speichert keine Secrets. Arbeitsverzeichnis der Commands ist das Pareo-Repo.
 
-One-shot-Vertrag: `--flat-summary`, genau ein `--file`, zwei CSV-Spalten aus `summary.csv` (`eval.csv_columns` = die Objective-Namen). Kein `--search`, kein `--experiment`, kein `--glob`. `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`. Qualitätsspalten sind Seed-Median, `elapsed_s` ist Seed-Mittel. `--compute-ts false`, außer ein Objective braucht `ts`.
+One-shot-Vertrag (aktueller Legacy-Stand des Dashboards): `--flat-summary`, genau ein `--file`, zwei CSV-Spalten aus `summary.csv` (`eval.csv_columns` = die Objective-Namen). Kein `--search`, kein `--experiment`, kein `--glob`. `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`. Qualitätsspalten sind Seed-Median, `elapsed_s` ist Seed-Mittel. `--compute-ts false`, außer ein Objective braucht `ts`. Die v2-Umstellung in `sdo-eval` (§16.8 in `KONZEPT.md`) steht noch aus: künftig schreibt das Dashboard `--seed {seed}`, `n_repeats=K`, `seed_base=0`, `repeat_rows=per_seed`, `source=pareo` und `per_objective` (Qualität `penalized-median`/`median` mit Parameter `0.0`, `elapsed_s` `mean`); `source=eval` bleibt als Bestandsmodus unterstützt.
 
 Zusätzlich schreibt das Dashboard die v1.1-Felder: `sampler` (`lhs` Default, `sobol`, `nsga2`, `auto`), `sampler_threshold` (Default 32) und optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`). Manuelles `pareto.epsilon` bleibt als Fallback erhalten. Aktuell noch geschriebenes `eval.invocation` wird von Pareo ignoriert (G26 geschlossen). Referenz-Smoke-Szenario aus dem Dashboard: [`ci/scenarios/dashboard_v030_smoke.json`](ci/scenarios/dashboard_v030_smoke.json).
 
@@ -121,7 +122,7 @@ cargo run -- validate-space --scenario ci/scenarios/eval_smoke.json
 cargo run -- run-local --scenario ci/scenarios/eval_smoke.json --out-dir out/eval_smoke --rounds 1
 ```
 
-Erwartet: `validate-space` ohne Fehler; jeder `ok`-Trial schreibt `out/eval_smoke/round-0/shard-*/trial-*/summary.csv` mit einer Datenzeile; `trials.csv` und `global/archive.csv` enthalten endliche `h_ami` und `h_ari`. `out/` ist gitignored.
+Erwartet: `validate-space` ohne Fehler; jeder `ok`-Trial schreibt `out/eval_smoke/round-0/shard-*/trial-*/summary.csv` mit einer Datenzeile (bei v2-Szenarien mit `source=pareo` je Seed unter `trial-*/seed-<s>/summary.csv`); `trials.csv` und `global/archive.csv` enthalten endliche `h_ami` und `h_ari` sowie `eval_seeds`. `out/` ist gitignored.
 
 Lokales Synth-Szenario mit denselben absoluten Pfadregeln:
 

@@ -7,10 +7,10 @@ Kurzer Kontext für Agenten und Beiträge in diesem Ordner.
 `pareo` ist ein eigenständiges Rust-Tool (eigenes Repo, wie `mtree`), das ein beliebiges Eval-CLI (z. B. `sdostream-clust-eval` aus `sdo-eval`) als **Blackbox-Subprozess** aufruft und eine mehrstufige, **regionsbasierte Pareto-Suche** fährt.
 
 - Genau **zwei KPIs** gleichzeitig; Namen und `min`/`max` kommen von außen. Der Kern ist **nicht** an `target_sampling_rate`, `ami` o. Ä. gebunden.
-- KPI-Werte kommen aus der **Eval-CSV** (zwei deklarierte Zielspalten; optional Seed-Aggregation). Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung. v1: keine `derived`-Sonderfälle im Core.
+- KPI-Werte kommen aus der **Eval-CSV** (zwei deklarierte Zielspalten; optional Seed-Aggregation). Legacy `source=eval`: Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung. v2 `source=pareo`: Pareo startet pro Seed einen Subprozess (`{seed}`, `K=eval.n_repeats`) und aggregiert sense-aware pro Objective. v1: keine `derived`-Sonderfälle im Core.
 - Ergebnis: **kumulative** Pareto-Front + Round-Delta; keine Skalarwertung.
 
-Ausführlich: `KONZEPT.md` (Gaps **§14.2** inkl. G21–G26; Challenge **§14.7**; Infrastruktur **§10.0 / §14.8**; Archive **§10.2 / G12**; ε **§7.1 / G17**; Latenz **§5.4 / G16**; GA-Build **§10.1 / G15**).
+Ausführlich: `KONZEPT.md` (Gaps **§14.2** inkl. G21–G26; Challenge **§14.7**; Infrastruktur **§10.0 / §14.8**; Archive **§10.2 / G12**; ε **§7.1 / G17**; Latenz **§5.4 / G16**; GA-Build **§10.1 / G15**; v2-Seeds/Aggregation **§16**).
 
 ## Struktur
 
@@ -26,7 +26,7 @@ pareo/
 │   ├── moo.rs            # 2D-Pareto
 │   ├── sampler.rs        # G19: LHS/Sobol/NSGA-II + Auflösung sampler/auto
 │   ├── trial.rs
-│   ├── eval_client.rs    # Subprozess + Trait EvalBackend
+│   ├── eval_client.rs    # Subprozess, v2 Seed-Gruppe/Timeout + Trait EvalBackend
 │   ├── mock_eval.rs      # Tests ohne SDOstream
 │   ├── stop.rs
 │   ├── orchestrator.rs
@@ -56,7 +56,8 @@ pareo/
 | `max_regions` | Cap paralleler Jobs; `n_regions` pro Runde variabel |
 | Log-diskret **log₂** | Default; `log_base: 10` pro Parameter optional |
 | Jeder Param **fixed oder search** | Generischer Suchraum wie Dashboard `spec-row` |
-| Aggregator aus Palette | Wie `sdo-eval` (`penalized-median`, `mean-std`, …); in Pareo **sense-aware** (§5.2). `source=eval` + `sense: min` → `validate-space`-Warnung |
+| Aggregator aus Palette | Wie `sdo-eval` (`penalized-median`, `mean-std`, `cvar`, `lower-bound`) plus `median`/`mean`/`min`/`max`/`best`/`worst`; in Pareo **sense-aware** (§5.2). Parameter endlich ≥ 0, `cvar` in `(0,1]`. `source=eval` + `sense: min` → `validate-space`-Warnung |
+| v2-Seeds (`source=pareo`) | `eval.n_repeats=K` Subprozesse mit Seeds `seed_base..seed_base+K-1` (common block/CRN), `{seed}` in `eval.args` Pflicht, `repeat_rows=per_seed` Pflicht, `per_objective`-Aggregation in Pareo. Strikt: alle `K` Seeds ok, keine Teilaggregation; `trial_timeout_s` = Gruppenbudget, `elapsed_s` = Gruppenwalltime; Seed-Ordner `seed-<s>`; `eval_seeds` in `trials.csv`; `eval_identity` für `source=pareo` erweitert, `source=eval` unverändert (§16) |
 | Merge → `next_regions.json` | Single Source of Truth für Folgerunde |
 | Hash-Dedup | Shard gegen Archiv + eigene Hashes; Same-Round erst im Merge. Bester KPI-Vektor gewinnt (Laumanns-ε, §7.1); bei Inkomparabilität oder gegenseitiger ε-Dominanz deterministisches Tie-Breaking |
 | `status=timeout` | Kein Eintrag in der Pareto-Front; zählt **nicht** als `n_trials` für UCB und erhöht `fail_streak` bei Timeout-only-Runden |
@@ -65,24 +66,24 @@ pareo/
 | `pareto.epsilon` | Laumanns additive ε-Dominanz für Front, Archiv-Merge, HV (G17, §7.1); gegenseitige ε-Dominanz → ein Repräsentant |
 | `pareto.epsilon_auto` | Optional v1.1 (G17): `ε_i = min(factor × Archiv-Sample-Std_i, max_i)` ab `min_trials` ok-Trials vor der Runde; sonst manuelles `epsilon`; `merge_meta` loggt `pareto_epsilon`/`epsilon_auto_active`/`epsilon_auto_std` |
 | `sampler` / `sampler_threshold` | G19: `lhs` (Default) \| `sobol` \| `nsga2` \| `auto`; `auto` = Sobol bis inkl. Schwellwert (Default 32), darüber NSGA-II (≥4 Trials/Shard); `nsga2` <4 fällt auf Sobol zurück; effektiver Sampler in `shard_meta.json` |
-| Eval-Vertrag (G26 geschlossen) | Beliebiges Eval-Binary; Vertrag nur zwei deklarierte CSV-Zielspalten pro Trial. Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung; keine `eval.invocation`-/`forbidden_args`-Prüfung |
+| Eval-Vertrag (G26 geschlossen) | Beliebiges Eval-Binary; Vertrag nur zwei deklarierte CSV-Zielspalten pro Trial. Im Legacy-Pfad `source=eval` sind Eval-Interna Anwenderverantwortung; keine `eval.invocation`-/`forbidden_args`-Prüfung. v2 `source=pareo` nutzt nur den `{seed}`-Platzhalter und je Seed eine CSV-Zeile |
 | `pareto.hv_scale` | `running` (Default) vs. `fixed_after_round` (Produktion oft nach Runde 0, G21) |
 | Toolchain-Cache (G25) | `build-eval-toolchain` cached `dist/` unter `eval-toolchain-v1-<os>-<arch>-<sha256(repos-shas)>`; bei Hit kein Cross-Repo-Checkout/Build; Shards laden weiter Artifact |
 | External-Cuts | `prepare-data` mapped `external/…` über `sdo-data` `providers/manifest.toml`, fetched nur benötigte Provider, cached `sdo-data-cuts-v1-…` und gibt nur die Cut-Dateien an Plan/Shards. Fehlende `dataset.rel_path`-Datei ist Setup-Fehler in `validate-space` / `run-shard` |
 
 ## Wie testen
 
-- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, generischer Eval-Vertrag. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
+- **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, generischer Eval-Vertrag, v2 Seed-Gruppe/Timeout/Aggregation/Provenance. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
 - **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7). Python: `python3 tests/test_ci_prepare_data.py` für die Cut→Provider-Auflösung.
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten
 
-- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, Legacy `eval.invocation`/`eval.forbidden_args` werden ignoriert, Aggregator, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
-- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
+- CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, `eval.n_repeats`, `eval.seed_base`, `eval.repeat_rows`, `repeat_aggregation.source`/`repeat_agg`/`repeat_agg_param`/`per_objective`, `{seed}`-/`{out_dir}`-Platzhalter in `eval.args`, Legacy `eval.invocation`/`eval.forbidden_args` werden ignoriert, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
+- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. `trials.csv` enthält `eval_seeds` (Semikolon-Liste, auch bei Fehlern/Timeouts); v2-Rohdaten je Seed unter `trial-<t>/seed-<s>/`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `hv_stall_rounds`, Bounds).
 - GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true`
 - GA-Workflow + Szenario unter `ci/scenarios/`; Eval-GA `prepare-data` für `sdo-data`-Checkout und gitignored `external/`-Cuts
-- Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, optional `pareto.epsilon_auto` (Fixture: `ci/scenarios/dashboard_v030_smoke.json`; Legacy `eval.invocation` wird ignoriert). Der Kern bleibt namensunabhängig.
+- Dashboard (`sdo-eval`, `#pareo`): Remote-only. Schreibt One-shot-Szenarien nach `ci/scenarios/`. Zwei KPIs mit `min`/`max`: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie Hyperparameter-Spalten `target_sampling_rate` und `k`. Ein Hyperparameter-Objective muss im Dashboard zusätzlich `search` sein. `spec-row` inkl. Log-Toggle, copy-paste `gh workflow run pareo-round.yml …` ohne Secrets. Vertrag: `--flat-summary`, ein `--file`, zwei CSV-Spalten. v1.1-Felder: `sampler`/`sampler_threshold`, optional `pareto.epsilon_auto` (Fixture: `ci/scenarios/dashboard_v030_smoke.json`; Legacy `eval.invocation` wird ignoriert). Dashboard schreibt derzeit noch Legacy `source=eval`; v2-Umstellung (§16.8) steht aus. Der Kern bleibt namensunabhängig.
 
 ## Nicht in diesem Repo
 
@@ -91,4 +92,4 @@ pareo/
 
 ## Referenz
 
-Getroffene Punkte, Gaps und externe Einordnung: `KONZEPT.md` §0–§14 (§10.0, §14.2, §14.7, §14.8). Links/Literatur: `REFERENZEN.md`.
+Getroffene Punkte, Gaps und externe Einordnung: `KONZEPT.md` §0–§16 (§10.0, §14.2, §14.7, §14.8, §16). Links/Literatur: `REFERENZEN.md`.

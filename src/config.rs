@@ -221,6 +221,9 @@ pub struct EvalConfig {
     pub repeat_rows: Option<RepeatRows>,
     #[serde(default)]
     pub n_repeats: Option<u32>,
+    /// First model seed when `repeat_aggregation.source = "pareo"`.
+    #[serde(default)]
+    pub seed_base: u64,
     #[serde(default)]
     pub identity: BTreeMap<String, String>,
 }
@@ -238,8 +241,19 @@ impl Default for EvalConfig {
             csv_columns: None,
             repeat_rows: Some(RepeatRows::Aggregated),
             n_repeats: None,
+            seed_base: 0,
             identity: BTreeMap::new(),
         }
+    }
+}
+
+impl RepeatAggregation {
+    /// Effective aggregator and parameter for one objective name.
+    pub fn effective(&self, objective: &str) -> (&str, f64) {
+        self.per_objective
+            .get(objective)
+            .map(|o| (o.repeat_agg.as_str(), o.repeat_agg_param))
+            .unwrap_or((self.repeat_agg.as_str(), self.repeat_agg_param))
     }
 }
 
@@ -676,9 +690,32 @@ impl Scenario {
         }
     }
 
+    pub fn uses_pareo_seeds(&self) -> bool {
+        self.repeat_aggregation.source == AggSource::Pareo
+    }
+
+    /// Common model-seed block for v2 (`source=pareo`); legacy mode does not use it.
+    pub fn eval_seed_block(&self) -> Vec<u64> {
+        let k = self.eval.n_repeats.unwrap_or(1) as usize;
+        (0..k)
+            .map(|i| self.eval.seed_base.wrapping_add(i as u64))
+            .collect()
+    }
+
     pub fn eval_identity(&self) -> String {
         let mut parts: BTreeMap<String, String> = self.eval.identity.clone();
-        if let Some(n) = self.eval.n_repeats {
+        if self.repeat_aggregation.source == AggSource::Pareo {
+            let k = self.eval.n_repeats.unwrap_or(1);
+            // Explicit v2 seed/aggregation signature; legacy source=eval hashes stay unchanged.
+            parts.insert("n_repeats".into(), k.to_string());
+            parts.insert("seed_mode".into(), "pareo".into());
+            parts.insert("seed_base".into(), self.eval.seed_base.to_string());
+            parts.insert("seed_schedule".into(), "common".into());
+            for obj in &self.objectives {
+                let (agg, param) = self.repeat_aggregation.effective(&obj.name);
+                parts.insert(format!("pareo_agg_{}", obj.name), format!("{agg}:{param}"));
+            }
+        } else if let Some(n) = self.eval.n_repeats {
             // A scenario-declared n_repeats entry must not be duplicated.
             parts.insert("n_repeats".into(), n.to_string());
         }
@@ -767,6 +804,19 @@ impl ValidationReport {
 
 pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
     let mut report = ValidationReport::default();
+    let check_agg_param = |agg: &str, param: f64, label: &str, errors: &mut Vec<String>| {
+        if !crate::agg::is_known_aggregator(agg) {
+            return;
+        }
+        if !param.is_finite() || param < 0.0 {
+            errors.push(format!(
+                "Aggregator-Parameter für {label} ({agg}) muss endlich und ≥ 0 sein"
+            ));
+        }
+        if agg == "cvar" && (!param.is_finite() || param <= 0.0 || param > 1.0) {
+            errors.push(format!("cvar-Parameter für {label} muss in (0, 1] liegen"));
+        }
+    };
 
     if scenario.objectives.len() != 2 {
         report.errors.push(format!(
@@ -860,7 +910,12 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
         }
     }
 
-    if scenario.eval.repeat_rows.is_none() {
+    if scenario.eval.n_repeats.is_some_and(|n| n == 0) {
+        report.errors.push("eval.n_repeats muss ≥ 1 sein".into());
+    }
+
+    if scenario.eval.repeat_rows.is_none() && scenario.repeat_aggregation.source != AggSource::Pareo
+    {
         report
             .warnings
             .push("eval.repeat_rows fehlt; Fallback auf Zeilen-Heuristik".into());
@@ -871,6 +926,13 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
             "unbekannter Aggregator {}",
             scenario.repeat_aggregation.repeat_agg
         ));
+    } else {
+        check_agg_param(
+            &scenario.repeat_aggregation.repeat_agg,
+            scenario.repeat_aggregation.repeat_agg_param,
+            "default",
+            &mut report.errors,
+        );
     }
     for (name, agg) in &scenario.repeat_aggregation.per_objective {
         if !crate::agg::is_known_aggregator(&agg.repeat_agg) {
@@ -878,6 +940,13 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
                 "unbekannter Aggregator {} für Objective {name}",
                 agg.repeat_agg
             ));
+        } else {
+            check_agg_param(
+                &agg.repeat_agg,
+                agg.repeat_agg_param,
+                name,
+                &mut report.errors,
+            );
         }
         if scenario.repeat_aggregation.source == AggSource::Eval
             && agg.repeat_agg != "identity"
@@ -912,10 +981,38 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
             }
         }
         AggSource::Pareo => {
-            if scenario.eval.repeat_rows == Some(RepeatRows::Aggregated) {
+            if scenario.eval.repeat_rows != Some(RepeatRows::PerSeed) {
+                report.errors.push(
+                    "source=pareo verlangt eval.repeat_rows=per_seed (ein Seed-Subprozess liefert eine Zeile)"
+                        .into(),
+                );
+            }
+            if !scenario.eval.args.iter().any(|a| a.contains("{seed}")) {
                 report
-                    .warnings
-                    .push("source=pareo, aber eval.repeat_rows=aggregated".into());
+                    .errors
+                    .push("source=pareo verlangt {seed}-Platzhalter in eval.args".into());
+            }
+            let k = scenario.eval.n_repeats.unwrap_or(1);
+            for obj in &scenario.objectives {
+                let (agg, _) = scenario.repeat_aggregation.effective(&obj.name);
+                if agg == "identity" || agg == "eval" {
+                    if k > 1 {
+                        report.errors.push(format!(
+                            "source=pareo mit n_repeats={k}>1 und Aggregator {agg} für {} ist wirkungslos",
+                            obj.name
+                        ));
+                    } else {
+                        report.warnings.push(format!(
+                            "source=pareo mit n_repeats=1 und Aggregator {agg} für {} (Passthrough)",
+                            obj.name
+                        ));
+                    }
+                }
+                if obj.name == "elapsed_s" && agg != "mean" {
+                    report.warnings.push(format!(
+                        "Objective elapsed_s nutzt Aggregator {agg}; erwartet ist mean"
+                    ));
+                }
             }
         }
     }
@@ -1190,5 +1287,154 @@ mod tests {
         let report = validate_scenario(&sc);
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(sc.trials_per_shard(), 50);
+    }
+
+    fn pareo_scenario(extra: serde_json::Value) -> Scenario {
+        let mut eval = serde_json::json!({
+            "csv": "summary.csv",
+            "csv_columns": ["f1", "f2"],
+            "repeat_rows": "per_seed",
+            "n_repeats": 3,
+            "seed_base": 7,
+            "args": ["--flat-summary", "--seed", "{seed}", "--n-repeats", "1"]
+        });
+        let mut repeat = serde_json::json!({
+            "source": "pareo",
+            "repeat_agg": "median",
+            "per_objective": {
+                "f1": {"repeat_agg": "penalized-median", "repeat_agg_param": 0.0},
+                "f2": {"repeat_agg": "mean", "repeat_agg_param": 0.0}
+            }
+        });
+        if let Some(eval_extra) = extra.get("eval").and_then(|v| v.as_object()) {
+            let dst = eval.as_object_mut().unwrap();
+            for (k, v) in eval_extra {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+        if let Some(rep_extra) = extra.get("repeat_aggregation").and_then(|v| v.as_object()) {
+            let dst = repeat.as_object_mut().unwrap();
+            for (k, v) in rep_extra {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+        serde_json::from_value(serde_json::json!({
+            "scenario_slug": "v2_test",
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"max"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]},
+            "eval": eval,
+            "repeat_aggregation": repeat
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn pareo_seed_mode_accepts_valid_contract_and_exposes_seed_block() {
+        let sc = pareo_scenario(serde_json::json!({}));
+        let report = validate_scenario(&sc);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(sc.eval_seed_block(), vec![7, 8, 9]);
+        assert!(sc.uses_pareo_seeds());
+    }
+
+    #[test]
+    fn pareo_seed_mode_validation_rejects_contract_violations() {
+        let missing_placeholder = pareo_scenario(serde_json::json!({
+            "eval": {"args": ["--flat-summary", "--n-repeats", "1"]}
+        }));
+        let r = validate_scenario(&missing_placeholder);
+        assert!(r.errors.iter().any(|e| e.contains("{seed}")), "{r:?}");
+
+        let aggregated = pareo_scenario(serde_json::json!({
+            "eval": {"repeat_rows": "aggregated"}
+        }));
+        let r = validate_scenario(&aggregated);
+        assert!(
+            r.errors.iter().any(|e| e.contains("repeat_rows=per_seed")),
+            "{r:?}"
+        );
+
+        let identity_multi = pareo_scenario(serde_json::json!({
+            "repeat_aggregation": {"repeat_agg": "identity", "per_objective": {}}
+        }));
+        let r = validate_scenario(&identity_multi);
+        assert!(r.errors.iter().any(|e| e.contains("wirkungslos")), "{r:?}");
+
+        let bad_cvar = pareo_scenario(serde_json::json!({
+            "repeat_aggregation": {
+                "repeat_agg": "cvar",
+                "repeat_agg_param": 0.0,
+                "per_objective": {}
+            }
+        }));
+        let r = validate_scenario(&bad_cvar);
+        assert!(r.errors.iter().any(|e| e.contains("cvar")), "{r:?}");
+    }
+
+    #[test]
+    fn eval_identity_is_stable_for_eval_source_and_signed_for_pareo() {
+        let legacy: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]},
+            "eval": {"n_repeats": 5, "identity": {"file":"d.arff"}}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.eval_identity(), "file=d.arff;n_repeats=5");
+        assert!(!legacy.uses_pareo_seeds());
+
+        let base = pareo_scenario(serde_json::json!({}));
+        let id = base.eval_identity();
+        assert!(id.contains("seed_mode=pareo"), "{id}");
+        assert!(id.contains("seed_base=7"), "{id}");
+        assert!(id.contains("n_repeats=3"), "{id}");
+        assert!(id.contains("seed_schedule=common"), "{id}");
+        assert!(id.contains("pareo_agg_f1=penalized-median:0"), "{id}");
+        assert!(id.contains("pareo_agg_f2=mean:0"), "{id}");
+
+        let other_base = pareo_scenario(serde_json::json!({"eval": {"seed_base": 8}}));
+        assert_ne!(id, other_base.eval_identity());
+        let other_agg = pareo_scenario(serde_json::json!({
+            "repeat_aggregation": {"repeat_agg": "median", "per_objective": {}}
+        }));
+        assert_ne!(id, other_agg.eval_identity());
+    }
+
+    #[test]
+    fn elapsed_objective_warns_when_aggregator_is_not_mean() {
+        let sc: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"h_ami","sense":"max"},{"name":"elapsed_s","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]},
+            "eval": {
+                "repeat_rows": "per_seed",
+                "n_repeats": 3,
+                "args": ["--seed", "{seed}"]
+            },
+            "repeat_aggregation": {
+                "source": "pareo",
+                "repeat_agg": "median"
+            }
+        }"#,
+        )
+        .unwrap();
+        let r = validate_scenario(&sc);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(
+            r.warnings
+                .iter()
+                .any(|w| w.contains("elapsed_s") && w.contains("mean")),
+            "{r:?}"
+        );
     }
 }

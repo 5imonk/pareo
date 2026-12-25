@@ -2,7 +2,7 @@
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei.
+**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16); Dashboard-Umstellung in `sdo-eval` steht aus. Mehrere Runden innerhalb eines GitHub-Actions-Runs sind derzeit **nicht** umgesetzt (§16.9).
 
 ---
 
@@ -190,9 +190,9 @@ Pro **Ziel-Spalte** werden alle Seeds eines Trials auf einen Wert reduziert. Jed
 
 `validate-space`: **Warnung**, wenn `source=eval` und mindestens ein Objective `sense: min` hat — die Eval-Richtung liegt außerhalb von Pareo (aktuelles `sdo-eval`: Qualitäts-Spalten higher-is-better, `elapsed_s` typisch Mittelwert). Produktion mit gemischten Senses: Eval-Spalten prüfen oder `per_seed` + `source=pareo`, sobald das CSV das hergibt.
 
-**Szenario-Feld `eval.repeat_rows` (empfohlen):** `per_seed` | `aggregated` — deklariert, ob das Eval-CSV pro Seed eine Zeile liefert oder bereits eine aggregierte Zeile pro Trial. `validate-space` prüft dies statt allein auf CSV-Shape zu schließen. Fehlende Angabe → `validate-space`-Warnung, Fallback auf Heuristik (Zeilen pro Trial zählen).
+**Szenario-Feld `eval.repeat_rows` (empfohlen):** `per_seed` | `aggregated` — deklariert, ob das Eval-CSV pro Seed eine Zeile liefert oder bereits eine aggregierte Zeile pro Trial. Im v2-Modus `source=pareo` bedeutet `per_seed`: jeder Seed-Subprozess liefert genau eine Zeile (§16.3). `validate-space` prüft dies statt allein auf CSV-Shape zu schließen. Fehlende Angabe im Legacy-Pfad → `validate-space`-Warnung, Fallback auf Heuristik (Zeilen pro Trial zählen); bei `source=pareo` ist `per_seed` Pflicht.
 
-**Status quo vs. Seed-Ideal:** Im `sdo-eval`-Pfad wiederholt/aggregiert das Eval Seeds intern (`--n-repeats`, `summary.csv`) und Pareo liest eine aggregierte Zeile. Pareo steuert nur seine Proposal-RNG (`scenario_seed`/`shard_seed`/`trial_seed`); Eval-Seeds stehen in `eval.args`/`fixed`. Pareo-kontrollierte Seeds pro Eval-Einzellauf mit Aggregation in Pareo sind ein möglicher v2-Schnitt, keine v1.1-Voraussetzung und nicht Teil von G26.
+**Status quo vs. Seed-Ideal:** Im `sdo-eval`-Pfad wiederholt/aggregiert das Eval Seeds intern (`--n-repeats`, `summary.csv`) und Pareo liest eine aggregierte Zeile. Pareo steuert nur seine Proposal-RNG (`scenario_seed`/`shard_seed`/`trial_seed`); Eval-Seeds stehen in `eval.args`/`fixed`. **v2-Entscheidung A (§16, Pareo-Kern umgesetzt):** Pareo übernimmt die Seed-Hoheit — ein Eval-Subprozess pro Seed (Seed per `{seed}`-Platzhalter in `eval.args`), `eval.n_repeats` = Anzahl Seeds `K`, `repeat_rows=per_seed`, sense-aware Aggregation in Pareo (`source=pareo`, `per_objective`). Variante B (ein Prozess mit expliziter Seed-Liste, z. B. `sdo-eval --seeds …` + `per_seed.csv`) bleibt optionale spätere Effizienzstufe. Details und Umsetzungsstand: §16.
 
 `validate-space` / Szenario-Laden: **Fehler**, wenn Eval bereits aggregiert und Pareo einen anderen Aggregator als `identity` hat. Kein stilles Doppeln.
 
@@ -210,7 +210,7 @@ Pro **Ziel-Spalte** werden alle Seeds eines Trials auf einen Wert reduziert. Jed
 
 ### 5.4 Eval-Latenz, Trials & Timeouts (G16)
 
-Der Anwender muss **vor dem Szenario** abschätzen, wie lange **ein Pareo-Trial** (ein Subprozess mit fester Parametrisierung, inkl. Seed-Wiederholungen im Eval) dauert — typisch **~1 s** bis **60 s+**, je nach Parametern und Datenschnitt. Pareo soll für **beide Regime** nutzbar sein; die Defaults (15 Trials, kurze CI-Läufe) sind **nur** Rauchtest, nicht Produktion.
+Der Anwender muss **vor dem Szenario** abschätzen, wie lange **ein Pareo-Trial** (feste Parametrisierung; v1.1 ein Subprozess inkl. Seed-Wiederholungen im Eval, v2 `K` Seed-Subprozesse gemäß §16.4) dauert — typisch **~1 s** bis **60 s+**, je nach Parametern und Datenschnitt. Pareo soll für **beide Regime** nutzbar sein; die Defaults (15 Trials, kurze CI-Läufe) sind **nur** Rauchtest, nicht Produktion.
 
 #### Begriffe
 
@@ -644,7 +644,7 @@ pareo/
 │   ├── region.rs         # Score, Stammbaum, next_regions
 │   ├── moo.rs            # 2D-ND, ε-Dominanz, optional SMS-EMOA
 │   ├── trial.rs
-│   ├── eval_client.rs    # Subprozess + CSV; Trait EvalBackend
+│   ├── eval_client.rs    # Subprozess + CSV, v2 Seed-Gruppe/Restbudget; Trait EvalBackend
 │   ├── mock_eval.rs      # Analytische KPIs für Tests
 │   ├── stop.rs           # Stopp-Policies
 │   ├── orchestrator.rs
@@ -661,7 +661,7 @@ pareo/
 
 **Subprozess-Parsing:** Szenario deklariert `eval.csv`, `eval.csv_columns`, `eval.repeat_rows`. Exit-Code ≠ 0 → `eval_error`; `error_reason` enthält den Exit-Code und die erste Stderr-Zeile, falls vorhanden.
 
-**`trials.csv`-Pflichtspalten (G10, v1):** `run_id`, `round_index`, `region_id`, `lineage_id`, `shard_index`, `param_hash`, `status`, beide Ziel-Spalten, `elapsed_s`, `scenario_name`, `space_version`, `dataset_fingerprint`, `pareo_version` (Cargo-Version oder `git describe`), `scenario_seed`. Heißt ein Objective `elapsed_s`, steht die Pareo-Walltime in `pareo_elapsed_s`, damit die Spalten eindeutig bleiben. Optional: `eval_git_sha`, `pareo_git_sha`, `workflow_run_id`, `shard_seed`, `setup_elapsed_s`, `eval_elapsed_s` (Setup vs. reiner Eval-Zeit; empfohlen für G16/G25-Kalibrierung).
+**`trials.csv`-Pflichtspalten (G10, v1; v2-Ergänzung `eval_seeds`):** `run_id`, `round_index`, `region_id`, `lineage_id`, `shard_index`, `param_hash`, `status`, beide Ziel-Spalten, `elapsed_s`, `scenario_name`, `space_version`, `dataset_fingerprint`, `pareo_version` (Cargo-Version oder `git describe`), `scenario_seed`, `eval_seeds` (Semikolon-Liste der versuchten Modell-Seeds; bei `source=pareo` gefüllt, auch bei Fehlern/Timeouts). Heißt ein Objective `elapsed_s`, steht die Pareo-Walltime in `pareo_elapsed_s`, damit die Spalten eindeutig bleiben. Optional: `eval_git_sha`, `pareo_git_sha`, `workflow_run_id`, `shard_seed`, `setup_elapsed_s`, `eval_elapsed_s` (Setup vs. reiner Eval-Zeit; empfohlen für G16/G25-Kalibrierung).
 
 ---
 
@@ -1018,6 +1018,10 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 | Niedrig | G13 | Auto-Rollback nur mit explizitem Operator-Genehmigung |
 | Niedrig | G12 | Artefakt-Suche über API über mehrere Runs/Branches (Zusatz zu festem `scenario_slug`-Slot) |
 | Niedrig | G26 | geschlossen: kein Schema/Guard; Eval-Interna liegen beim Anwender, Vertrag nur zwei CSV-Zielspalten |
+| Hoch | v2-Seeds (§16) | **Entscheidung A umgesetzt (Pareo-Kern):** Seed-Hoheit bei Pareo, `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`; Dashboard-Umstellung in `sdo-eval` offen |
+| Mittel | v2-Multi-Round (§16.9) | derzeit ein Workflow-Run pro Runde; optionaler Einzeljob mit `run-local`-Loop (ohne parallele Shard-Matrix) später |
+| Mittel | v2-G4/`split` (§16.10) | Kategorien↔Region, `split`-Operator |
+| Niedrig | v2-G17/G18/G12/G25 | probabilistische Front (Widerspruch §7.1 klären), Multi-Fidelity, Multi-Run-Artefaktsuche, Docker optional |
 
 ### 14.8 Zusammenfassung Infrastruktur-First
 
@@ -1041,7 +1045,9 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 
 **Operator-Checkliste (G23):** `round_index` monoton und `== last_round_index + 1` (außer explizitem Recover-Pfad); `scenario_slug` unverändert; `prior_workflow_run_id` = letzter **Merge-grüner** Run; Szenario-`space_version`/`dataset_fingerprint` passen zum geladenen Archiv; `stop_recommended` gelesen. **Harte Validierung im Merge:** Abweichungen führen zum Abbruch, nicht zur Warnung.
 
-**Nicht v1:** Automatisches Committen von `out/` auf einen Bot-Branch; `repository_dispatch`-Kette ohne manuellen `gh`-Schritt.
+**Mehrere Runden in einem Actions-Run (Status):** Derzeit **nicht umgesetzt**. `pareo-round.yml` und `pareo-mock.yml` führen pro Workflow-Run genau **eine** Runde aus (`round_index` ist Input; Jobs `plan` → Matrix-`shard` → `merge`). Mehrere Runden in einem Prozess gibt es nur lokal über `pareo run-local --rounds N`; `scripts/run_until_stop.sh` dispatcht extern nacheinander mehrere Workflow-Runs. Ein Loop innerhalb eines Actions-Jobs wäre möglich (z. B. `pareo run-local --rounds N` oder ein neuer Subcommand), verliert aber die parallele Shard-Matrix und unterliegt der 6-h-Grenze für die gesamte Rundenkette; siehe §16.9 für Optionen und Empfehlung.
+
+**Nicht v1:** Automatisches Committen von `out/` auf einen Bot-Branch; `repository_dispatch`-Kette ohne manuellen `gh`-Schritt; mehrere Runden in einem Workflow-Run (v2-Option, §16.9).
 
 ```mermaid
 sequenceDiagram
@@ -1094,11 +1100,11 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 
 - **G26 geschlossen (kein Pareo-Gap):** Pareo ist auf **beliebige Evals** anwendbar. Vertrag ist nur: das konfigurierte Binary wird pro Trial mit der aufgelösten Parametrisierung gestartet und schreibt eine CSV mit den zwei deklarierten Objective-Spalten. Ob das Eval intern sucht, mehrere Seeds mittelt oder eine unsinnige Kennzahl liefert, ist Verantwortung des Anwenders; Pareo fängt das nicht ab und prüft keine Eval-Argumente auf Suchmodi. „Ein Trial = ein Pareo-Subprozessaufruf" ist die mechanische Struktur, keine Garantie über das Verhalten innerhalb des Evals.
 - **Frühere v1.1-Prüfung entfernt:** `eval.invocation` (`mode`, `calls_per_trial`, `forbidden_args`) und `eval.forbidden_args` sind kein Szenario-Schema mehr. Alte Szenarien/Dashboard-Ausgaben mit diesen Feldern bleiben ladbar; die Felder werden ignoriert.
-- **Status quo Seeds/Aggregation:** Pareo steuert `scenario_seed`/`shard_seed`/`trial_seed` nur für Sampling/Proposal-RNG. Im `sdo-eval`-Pfad stehen Eval-Seeds/Wiederholungen weiterhin in `eval.args` (z. B. `--seed 0 --n-repeats 5`); das Eval liefert typischerweise eine aggregierte Zeile (`summary.csv`). Pareo kann alternativ Per-Seed-Zeilen + eigene Aggregation lesen (`source=pareo`), ist aber nicht die aktuelle Dashboard-Voreinstellung. Pareo-kontrollierte Seeds pro Eval-Einzellauf sind v2, nicht Teil von G26.
+- **Status quo Seeds/Aggregation:** Pareo steuert `scenario_seed`/`shard_seed`/`trial_seed` nur für Sampling/Proposal-RNG. Im `sdo-eval`-Pfad stehen Eval-Seeds/Wiederholungen weiterhin in `eval.args` (z. B. `--seed 0 --n-repeats 5`); das Eval liefert typischerweise eine aggregierte Zeile (`summary.csv`). Pareo kann alternativ Per-Seed-Zeilen + eigene Aggregation lesen (`source=pareo`), ist aber nicht die aktuelle Dashboard-Voreinstellung. **v2 (Entscheidung A, §16):** Pareo kontrolliert die Modell-Seeds pro Einzellauf (`{seed}` in `eval.args`, `eval.n_repeats` = K) und aggregiert pro Seed gelieferte Zeilen selbst sense-aware; `source=eval` bleibt als Legacy-/Blackbox-Pfad bestehen. Das ist v2, nicht Teil von G26.
 - **Was Pareo trotzdem prüft:** Nur die deklarierte Schnittstelle — Schema, Hash-Felder, Timing, Objective-Namen gegen `eval.csv_columns`, CSV-Existenz und auswertbare Zielwerte. Ist `dataset.rel_path` gesetzt und kein Mock aktiv, müssen `validate-space` und `run-shard` die Datei unter `--data-dir` finden. `validate-space` prüft **keine** Eval-Args und warnt nicht über eine fehlende `eval.invocation`. Optional fährt `validate-space --probe` einen Mini-Eval; ohne Probe: fehlende Spalte im ersten Shard → `eval_error` / `invalid_metric`; `validate-space` warnt, wenn `eval.csv_columns` fehlt.
 - **Zielspalten:** beide `objectives` verschieden, `sense ∈ {min, max}`. Deklarierte Spalten müssen die Objective-Namen enthalten.
 - **Nicht-auswertbare KPI-Werte:** NaN, Inf oder fehlende Zielwerte bei Exit 0 → `status=invalid_metric` (kein Pareto/HV-Eintrag), Grund in `error_reason`. Kein Ersatzwert, kein stilles Ignorieren.
-- **`eval.repeat_rows`-Mismatch:** Szenario deklariert `per_seed` oder `aggregated` (§5.2). Liefert das Eval-CSV pro Seed mehrere Zeilen bei `aggregated`, oder genau eine Zeile bei `per_seed` mit mehreren erwarteten Seeds → `validate-space`-Warnung; Shard behandelt es als `eval_error` (Schema-Mismatch), nicht als stiller Erfolg.
+- **`eval.repeat_rows`-Mismatch:** Szenario deklariert `per_seed` oder `aggregated` (§5.2). Im Legacy-Pfad (`source=eval`): mehrere Zeilen bei `aggregated` oder genau eine Zeile bei `per_seed` mit mehreren erwarteten Seeds → `validate-space`-Warnung; Shard behandelt es als `eval_error` (Schema-Mismatch), nicht als stiller Erfolg. Im v2-Pfad (`source=pareo`) muss **jede Seed-CSV genau eine Zeile** liefern; Abweichung → `eval_error` mit Seed-Bezug, keine Teilaggregation (§16.4).
 - **Exit-Code ≠ 0** → `eval_error`; `error_reason` enthält den Exit-Code und die erste Stderr-Zeile, falls vorhanden.
 - **Subprozess überschreitet `eval_timing.trial_timeout_s`** (oder CLI-Äquivalent) → `timeout` (kein Pareto-Eintrag).
 - **GA-Job-Limit ohne Pareo-internes Abfangen** → laufender Trial kann `timeout` werden; geplanter Shard-Umfang soll `shard_wall_budget_s` einhalten (§5.4), damit der Job **vor** dem Workflow-Limit regulär endet.
@@ -1125,3 +1131,183 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - [x] Dashboard-Erweiterung in `sdo-eval` (`#pareo`, Remote-only, schreibt nach `pareo/ci/scenarios/`)
 - [x] v1.1: `validate-space --probe`, `trials_per_shard_mode=auto` (Archiv-`p95`), `fill_regions`, `hv_patience`/`hv_eps`-Semantik, `scale_delta`-Warnung, `run_id` pro Runde, `scripts/run_until_stop.sh` (G23), Toolchain-Cache (G25)
 - [x] v1.1: Shard-Sampler `lhs|sobol|nsga2|auto` + `sampler_threshold` (G19, Mock-Benchmark), optionales `pareto.epsilon_auto` (G17); G26 geschlossen (beliebige Evals, keine `eval.invocation`-/Arg-Prüfung)
+- [x] v2 (Pareo-Kern): Seed-Hoheit **A** umgesetzt (§16): `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`, Provenance/Hash, Validierung, Mock/Tests
+- [ ] v2 (Dashboard `sdo-eval`): `#pareo` schreibt v2-Szenarien (`{seed}`, `source=pareo`, `per_seed`, `per_objective`) und entfernt Legacy-`eval.invocation`
+- [ ] v2 (optional/später): Multi-Round in einem Actions-Run (§16.9), G4/`split` (§16.10), G13-Rollback, G18/G17/G12/G25
+
+---
+
+## 16. v2: Seed-Hoheit, Aggregation und Multi-Round-Betrieb
+
+### 16.0 Beschluss und Einordnung
+
+**Entscheidung A ist gesetzt** (Nutzerentscheidung, empfohlen): Ein Pareo-Trial = eine Parametrisierung × `K` von Pareo gewählte Modell-Seeds. Pareo startet **pro Seed einen Eval-Subprozess**, übergibt den Seed explizit über einen Platzhalter in `eval.args` und aggregiert die `K` Einzelzeilen selbst sense-aware (§5.2). Das Eval bleibt Blackbox im Sinne von G26; Pareo prüft keine Eval-internen Argumente.
+
+**Warum A als erster v2-Schritt:** generisch für beliebige Evals (kein Sondervertrag für `sdo-eval`), keine Änderung an der Eval-Ausgabe nötig, Seed-Politik und Aggregation sind vollständig in Pareo reproduzierbar und hashbar. Preis: `K` Prozessstarts inkl. Laden/Report pro Seed. Das ist akzeptiert; bei sehr schnellen Evals kann später **Variante B** (ein Prozess mit expliziter Seed-Liste, z. B. `sdo-eval --seeds 11,23,47` + `per_seed.csv`) als optionale Effizienzstufe ergänzt werden. B ist **kein** Bestandteil des ersten v2-Schnitts.
+
+**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Offen sind die Dashboard-Umstellung in `sdo-eval` (§16.8) und Multi-Round in einem Actions-Run (§16.9, nicht Bestandteil dieses Schnitts).
+
+### 16.1 Schema: Seed-Übergabe und Anzahl Seeds
+
+| Feld | Empfehlung | Bedeutung |
+|------|------------|-----------|
+| `eval.args` | **`{seed}`-Platzhalter** (Empfehlung) | Wird pro Subprozess durch den konkreten Seed ersetzt. `{out_dir}` und Parameter-Platzhalter bleiben wie bisher. Beispiel: `["--flat-summary", "--seed", "{seed}", "--n-repeats", "1", "--file", "…"]`. |
+| `eval.n_repeats` | **als `K` wiederverwenden** (Empfehlung) | Anzahl Modell-Seeds pro Pareo-Trial; Default `1`. Bei `source=pareo` sind das `K` Pareo-Subprozesse mit je einem Seed, nicht `K` Wiederholungen innerhalb eines Eval-Aufrufs. |
+| `eval.seed_base` | **neu, `u64`, Default `0`** (Empfehlung) | Startwert des gemeinsamen Seed-Blocks (§16.2). |
+| `eval.repeat_rows` | **bei `source=pareo` `per_seed`** (Empfehlung) | Jeder Seed-Subprozess liefert genau **eine** Datenzeile; Pareo sammelt `K` Zeilen. `aggregated` mit `source=pareo` ist Validierungsfehler (außer ggf. `K=1`-Sonderfall, siehe unten). |
+
+**Optionen zur Seed-Übergabe:**
+
+1. **`{seed}`-Platzhalter in `eval.args` (empfohlen):** explizit, funktioniert mit jedem Eval, das einen Seed-Flag hat; kein Raten von Flag-Namen. `validate-space` verlangt bei `source=pareo` mindestens ein `{seed}` in `eval.args` (Fehler, kein Auto-Append).
+2. Automatisch `--seed` anhängen: verworfen — binärspezifisch, widerspricht dem G26-Grundsatz „keine Arg-Polizei“, kollidiert mit Evals ohne `--seed`.
+3. Seed über Umgebungsvariable (z. B. `PAREO_SEED`): als zusätzlicher Komfort möglich, aber weniger sichtbar/reproduzierbar als `eval.args`; nicht nötig.
+
+**Optionen zu `K`:**
+
+1. **`eval.n_repeats` als `K` (empfohlen):** bereits im Schema und in `eval_identity`; minimale Szenario-Änderung. Missverständnisrisiko wird durch Doku/Validierung („bei `source=pareo`: Anzahl Subprozesse“) aufgefangen.
+2. Neues Feld `eval.n_seeds`: semantisch sauberer, aber doppelt zu `n_repeats` und mehr Migrationsfläche. Später denkbar, wenn `n_repeats` im Eval-Aufruf selbst noch gebraucht wird.
+
+**Pflicht-/Fehlerregeln (Vorschlag):**
+- `source=pareo` und `{seed}` fehlt in `eval.args` → Validierungsfehler.
+- `source=pareo` und `eval.repeat_rows=aggregated` (oder fehlend) → Validierungsfehler; `per_seed` ist Pflicht. Bei `K=1` bleibt die Regel empfehlenswert, um den Modus eindeutig zu halten; `identity` mit `K=1` kann als Passthrough erlaubt sein (Warnung), mit `K>1` Fehler (§16.3).
+- `source=eval` (Legacy): unverändert; `{seed}` ist dort nicht erforderlich und wird nicht besonders behandelt. Alte Szenarien bleiben gültig.
+
+### 16.2 Seed-Schedule
+
+**Empfehlung:** gemeinsamer, zusammenhängender Seed-Block `seed_base, seed_base+1, …, seed_base+K-1` für **alle** Trials eines Szenarios (Common Random Numbers). Das entspricht exakt dem heutigen `sdo-eval`-Verhalten `--seed S --n-repeats K` und macht Vergleiche zwischen Parametern/Regionen varianzärmer; `scenario_seed` bleibt ausschließlich Proposal-RNG und wird nicht mit Eval-Seeds vermischt.
+
+| Option | Beschreibung | Bewertung |
+|--------|--------------|-----------|
+| **Gemeinsamer Block (empfohlen)** | Alle Trials nutzen dieselben `K` Seeds ab `eval.seed_base`. | Deterministisch, CRN, kompatibel zum bisherigen Eval-Verhalten, einfach zu loggen und zu hashen. |
+| Pro Parameter abgeleitet (`hash(scenario_seed, space_version, param_hash, i)`) | Jeder Parameterkandidat bekommt eigene, pseudo-zufällige Seeds. | Reduziert Kopplung an gemeinsame Seeds, verliert aber CRN; als optionaler Modus `eval.seed_schedule: per_param` später möglich. |
+| Pro Trial zufällig aus Proposal-RNG | Seeds hängen von Shard-/Trial-RNG ab. | Nicht reproduzierbar über Resume/Dedup/Shard-Reihenfolge; für v2 verworfen. |
+
+Der effektive Seed-Block wird pro Trial als `eval_seeds` geloggt (§16.5) und in `eval_identity` abgebildet (§16.6). Wrapping von `u64` ist definiert (`wrapping_add`), in der Praxis irrelevant.
+
+### 16.3 CSV, Aggregation und Sense
+
+- **Rohdaten pro Trial:** `K` Subprozesse, jeder mit eigenem Arbeitsverzeichnis; jeder muss genau **eine** Datenzeile in der deklarierten CSV liefern. Pareo sammelt `K` Zeilen und aggregiert sie **einmal** sense-aware über `repeat_aggregation.per_objective` (Fallback `repeat_agg`).
+- **Deklaration:** `eval.repeat_rows=per_seed` bedeutet in v2 „eine Zeile pro Seed-Subprozess“; Pareo führt die `K` Zeilen zur Trial-Zeile zusammen. `repeat_aggregation.source=pareo`.
+- **Empfohlene Szenario-Konfiguration** (Dashboard-kompatibles Verhalten: Qualität Median, `elapsed_s` Mittel):
+
+```json
+"eval": {
+  "args": ["--flat-summary", "--seed", "{seed}", "--n-repeats", "1", "--file", "..."],
+  "n_repeats": 5,
+  "seed_base": 0,
+  "repeat_rows": "per_seed"
+},
+"repeat_aggregation": {
+  "source": "pareo",
+  "repeat_agg": "median",
+  "repeat_agg_param": 0.5,
+  "per_objective": {
+    "h_ami": {"repeat_agg": "penalized-median", "repeat_agg_param": 0.0},
+    "elapsed_s": {"repeat_agg": "mean", "repeat_agg_param": 0.0}
+  }
+}
+```
+
+  (`penalized-median` mit Parameter `0.0` ist der Median; der Parameter bleibt für spätere Strafvarianten explizit. Die `sdo-eval`-Spalte `elapsed_s` ist die Seed-Mittel-Laufzeit des Evals, unabhängig von Pareos eigener Walltime.)
+
+- **Validierung:**
+  - `source=pareo` + effektiver Aggregator `identity`/`eval` + `K>1` → **Fehler** (keine Aggregation). Bei `K=1` ist Passthrough möglich, aber mit Warnung, dass `source=pareo` ohne Aggregator läuft.
+  - `source=pareo` + `repeat_rows=aggregated` → **Fehler** (siehe §16.1).
+  - `per_objective`: unbekannter Objective-Name → Warnung; Qualitätsziel typischerweise Median/`penalized-median`, `elapsed_s` → `mean`. Warnung, wenn ein Objective `elapsed_s` heißt und der effektive Aggregator nicht `mean` ist.
+  - `pareto.epsilon=[0,0]` mit aktiver Aggregation → bestehende Warnung (§5.2) bleibt.
+- **Parser-Anpassung:** `parse_eval_csv` prüft künftig pro Subprozess genau eine Zeile (bei `per_seed`); die frühere Regel „`per_seed` + `n_repeats>1` + nur eine Zeile = Fehler“ entfällt auf Subprozess-Ebene und wird durch die Orchestrierung ersetzt: `K` erfolgreiche Subprozesse müssen `K` Zeilen liefern. Zeilen-Mismatch in einem Subprozess → `eval_error` für den ganzen Trial (§16.4).
+- **Kompatibilität mit `sdo-eval --repeat-agg`:** Die vier `sdo-eval`-Aggregatoren sind in Pareo **1:1 verfügbar**: `penalized-median`, `mean-std`, `cvar`, `lower-bound`. Formeln und Parameterdefaults entsprechen `sdo-eval` (`penalized-median` 0.0, `mean-std` 0.5, `cvar` 0.25, `lower-bound` 1.0); bei `sense: min` wird zusätzlich der Sense-Flip aus §5.2 angewandt (`sdo-eval` rechnet nur „höher ist besser“). Pareo validiert künftig wie `sdo-eval`: Parameter endlich und ≥ 0, bei `cvar` zusätzlich `(0, 1]`. Zusätzlich zu den vier Operatoren kennt Pareo `median`, `mean`, `min`, `max`, `best`, `worst` (sowie `identity`/`eval` als Passthrough, unzulässig bei `K>1`).
+  - **Wichtig für Parität:** `sdo-eval --repeat-agg` steuert nur Such-Ranking/`kpi.csv`; `summary.csv` liefert weiterhin Seed-Median (Qualität) und Seed-Mittel (`elapsed_s`). Für exakt dieses bisherige Verhalten wählt man in Pareo `median` bzw. `penalized-median` mit Parameter `0.0` und für `elapsed_s` `mean`. Achtung Parameterdefault: `sdo-eval` nutzt operator-spezifische Defaults (`penalized-median` 0.0, `mean-std` 0.5, `cvar` 0.25, `lower-bound` 1.0), Pareos generischer Default ist `repeat_agg_param=0.5`. Empfehlung: in `per_objective` den Parameter immer explizit angeben; optional können die operator-spezifischen Defaults aus `sdo-eval` übernommen werden (dann ist z. B. `penalized-median` ohne Parameter der Median).
+  - **Keine Teil-/Imputationssemantik:** `sdo-eval` kann fehlende/abgebrochene Repeats für Such-Bounds padden/prunen; Pareo v2 aggregiert nur vollständige `K` Seed-Zeilen (ein fehlender/fehlerhafter Seed ⇒ ganzer Trial fehlerhaft, §16.4). Bei vollständigen `K` Seeds sind die Formeln identisch.
+- **Kompatibilität:** `source=eval` bleibt unverändert (ein Subprozess, eine aggregierte Zeile, Passthrough); `source=pareo` mit `K=1` ist funktional gleichwertig, aber eigener Modus.
+
+### 16.4 Timeout, Fehler und Teilaggregation
+
+**Empfehlung: strikte Gruppe, keine Teilaggregation.** `eval_timing.trial_timeout_s` gilt als **Gesamtbudget für alle `K` Seed-Aufrufe** eines Trials. Vor jedem Seed wird das Restbudget bestimmt und dem Subprozess als Timeout übergeben; ist es aufgebraucht, wird abgebrochen.
+
+| Ereignis eines Seeds | Status des gesamten Trials | Umgang |
+|----------------------|----------------------------|--------|
+| Timeout (Restbudget überschritten) | `timeout` | laufendes Kind beenden, keine weiteren Seeds, kein Pareto-Eintrag |
+| Exit-Code ≠ 0, CSV fehlt, Zeilen-Mismatch | `eval_error` | `error_reason` enthält Seed-Index/Seed und Ursache |
+| Exit 0, Zielspalte fehlt/NaN/Inf | `invalid_metric` | `error_reason` mit Seed-Bezug; keine Aggregation aus Teilmenge |
+| alle `K` Seeds ok | `ok` | `K` Zeilen sense-aware aggregieren |
+
+- **Keine Teilaggregation, kein Ersatzwert, kein Retry** in v2 (Retries pro Seed wären eine spätere Option).
+- **`elapsed_s` in `trials.csv`:** Gesamt-Walltime der Seed-Gruppe (Summe der sequentiellen Subprozesszeiten inkl. Start-Overhead), nicht nur eines Seeds. Das ist die Budget-/`p95`-Basis für `trials_per_shard`. Heißt ein Objective `elapsed_s`, steht Pareos Walltime weiterhin in `pareo_elapsed_s`; die Objective-Spalte `elapsed_s` wird aus den Eval-Zeilen aggregiert (z. B. `mean`).
+- **Planung:** `expected_trial_elapsed_s`, `trial_elapsed_upper_s` und Archiv-`p95(elapsed_s)` beziehen sich ab v2 auf die **gesamte Seed-Gruppe** (≈ `K` × Einzel-Eval). `trial_timeout_s` muss entsprechend oberhalb der typischen Gruppenlaufzeit liegen. Alternative „Timeout pro Seed = `trial_timeout_s / K`“ ist verworfen, weil sie langsame Seeds unnötig bestraft und das Gruppenbudget nicht garantiert.
+- **Fehlerdiagnose:** `error_reason` sollte `seed=<s>` (und bei Schedule ggf. Index) nennen, damit Shard-Logs die Ursache zuordnen können.
+
+### 16.5 Arbeitsverzeichnisse, Provenance und Artefakte
+
+- **Verzeichnisse:** pro Trial und Seed ein eigener Unterordner, z. B. `round-<k>/shard-<i>/trial-<t>/seed-<s>/`. `{out_dir}` zeigt für jeden Subprozess auf seinen Seed-Unterordner, damit Evals ihre `summary.csv`/Reports nicht überschreiben. Empfehlung: `seed-<s>` (konkreter Seed) statt `seed-<j>` (Index), da der Seed eindeutig und im Pfad selbstdokumentierend ist; bei späteren Schedules mit nicht-kontiguierlichen Seeds bleibt der Pfad stabil.
+- **Provenance in `trials.csv`:** neue Spalte `eval_seeds` mit der für diesen Trial verwendeten Seed-Liste, z. B. `0;1;2;3;4` (Semikolon vermeidet CSV-Quoting). Zusätzlich empfohlen (optional): `eval_seed_base`/`n_eval_seeds` nur falls Schedule nicht aus der Liste ableitbar; die Liste selbst ist die Wahrheit. `eval_seeds` ist auch bei Fehlern/Timeouts gefüllt (die versuchte Gruppe).
+- **Rohdaten:** pro Seed bleibt die Eval-CSV im Seed-Unterordner (lokal/auf dem Runner). Ein zusätzliches GA-Artefakt für alle Roh-CSVs ist nicht v2-Pflicht; falls gewünscht, später opt-in pro Shard. Die bestehenden Artefakte (`trials-round-<k>-shard-<i>.csv`, State/Archiv) bleiben unverändert.
+- **Dedup/Hash:** `param_hash` bleibt parameter-/dataset-basiert; Seed-Schedule und Aggregation stecken in `eval_identity` (§16.6), damit gleiche Parameter mit anderer Seed-Politik nicht als identisch gelten.
+
+### 16.6 `eval_identity` und Archiv-Kompatibilität
+
+**Empfehlung:** Für `source=eval` die heutige Hash-Bildung **unverändert** lassen (Bestandsarchive bleiben gültig). Für `source=pareo` zusätzlich in `eval_identity` aufnehmen:
+
+- `seed_mode=pareo` (Modus-Tag),
+- `eval.seed_base`,
+- `K` (`eval.n_repeats`, bereits vorhandener Schlüssel; bei `source=pareo` explizit),
+- `eval.seed_schedule` (aktuell `common`),
+- effektive Aggregatoren inkl. Parameter pro Objective, kanonisch sortiert und mit Präfix (z. B. `pareo_agg_h_ami=penalized-median:0.0`), damit sie nicht mit Nutzer-`eval.identity`-Schlüsseln kollidieren.
+
+| Option | Bewertung |
+|--------|-----------|
+| **Nur bei `source=pareo` erweitern (empfohlen)** | Keine Hash-Änderung für `source=eval`; v2-Archive sind von eval-aggregierten Archiven und von anderer Aggregation getrennt. |
+| Immer `source`/Seed-Infos einrechnen | Würde bestehende `source=eval`-Archive invalidieren; verworfen. |
+| Aggregation nicht hashen | Verschiedene Aggregatoren würden fälschlich als gleiche Läufe gelten; verworfen. |
+
+Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), ändert sich `eval_identity`; der bestehende Archiv-Guard (§14.5) bricht bei vorhandenem `out/`/Archiv ab, bis ein neues `out/` bzw. neuer `scenario_slug` verwendet wird. Das ist gewollt (keine Vermischung der Aggregationssemantik).
+
+### 16.7 Mock und Tests
+
+- **Mock:** `MockEvalBackend` führt pro Seed einen deterministischen Lauf aus und schreibt pro Seed eine CSV. Empfehlung: ZDT1-Wert bleibt für `K=1, seed_base=0` exakt wie bisher (bestehende Tests bleiben stabil); für Seed-Varianten wird ein deterministischer, dokumentierter Seed-Term (z. B. kleine, seed-abhängige Verschiebung) aktiviert, damit Aggregatoren (`median`, `mean`, `penalized-median`, `min/max`, Sense-Flip) im E2E-Test unterscheidbar sind. Keine Zufallsquelle ohne Seed.
+- **Neue/angepasste Tests:**
+  - `{seed}`-Substitution in `eval.args`, `{out_dir}` zeigt auf Seed-Unterordner; pro Seed ein Subprozess.
+  - `K` Einzel-CSVs → sense-aware Aggregation pro Objective (`per_objective` mit Median/Mean); `identity`/`eval` + `K>1` Validierungsfehler.
+  - Fail-fast: Timeout/Exit-Fehler/invalid_metric eines Seeds ⇒ ganzer Trial mit Status, keine Teilaggregation, Folge-Seeds nicht gestartet; `error_reason` enthält Seed.
+  - Budget: Restbudget wird übergeben; Gesamt-`elapsed_s` = Gruppenwalltime.
+  - `eval_identity`: `source=eval`-Hashes bleiben wie in Bestandstests; `source=pareo` unterscheidet `K`, `seed_base`, Aggregatoren.
+  - Provenance: `eval_seeds` in `trials.csv`; Fehlerfall gefüllt.
+  - Mock-E2E mit `K>1` und `source=pareo`.
+  - `tests/eval_subprocess.rs` an Per-Seed-Schleife/Parser anpassen; alte `source=eval`-Tests bleiben grün.
+
+### 16.8 Dashboard v2 (`sdo-eval`, `#pareo`)
+
+**Status:** offen — das Dashboard schreibt derzeit noch Legacy-Szenarien (`source=eval`, `repeat_rows=aggregated`, `eval.invocation`). Die v2-Umstellung erfolgt in `sdo-eval`.
+
+- Neue Dashboard-Szenarien schreiben den v2-Modus: `eval.args` mit `--seed {seed}` (bei `sdo-eval` ggf. explizit `--n-repeats 1`), `eval.n_repeats=K`, `eval.seed_base=0`, `eval.repeat_rows=per_seed`, `repeat_aggregation.source=pareo`, `per_objective` (Qualität `penalized-median` mit Parameter `0.0` bzw. `median`, `elapsed_s` → `mean`). Kein `eval.invocation`-Feld.
+- **Parität:** Qualitäts-KPIs bleiben Median über Seeds, `elapsed_s` bleibt Mittel — identisch zur heutigen `sdo-eval`-`summary.csv`-Semantik, nur die Aggregation liegt jetzt in Pareo.
+- **Legacy:** `source=eval` bleibt als Auswahl/Bestandsmodus unterstützt; das alte `eval.invocation`-Schreiben im Dashboard kann im Zuge der v2-Umstellung entfallen (Legacy-Szenarien werden weiter ignoriert/geladen, siehe §14.6).
+- Copy-paste-Workflow-Aufruf und Szenario-Slot bleiben unverändert.
+
+### 16.9 Mehrere Runden innerhalb eines GitHub-Actions-Runs
+
+**Status:** **nicht umgesetzt.** Belege im Repo: `pareo-round.yml` und `pareo-mock.yml` nehmen `round_index` als Input und führen genau eine Runde aus (Jobs `plan` → Matrix-`shards` → `merge`). Mehrere Runden in einem Prozess kann nur `pareo run-local --rounds N` (lokal); `scripts/run_until_stop.sh` dispatcht extern nacheinander mehrere Workflow-Runs bis `stop_recommended=true`. Es gibt keinen In-Action-Loop über Runden.
+
+| Option | Vorgehen | Trade-off |
+|--------|----------|-----------|
+| **A – Ein Workflow-Run pro Runde (Status quo, empfohlen für Produktion)** | `pareo-round.yml` pro Runde; `run_until_stop.sh` oder manuelles `workflow_dispatch` verkettet; Shards als parallele Matrix; State/Archiv als Artefakte zwischen Runs. | Maximale Parallelität, 6-h-Hosted-Limit gilt pro Runde/Job, abbrechbar/fortsetzbar, saubere Audit-/Artefaktkette, `prior_workflow_run_id`/Archiv-Fallback. |
+| **B – Ein Job mit lokalem Runden-Loop (optional, später)** | Ein Workflow-Job ruft z. B. `pareo run-local --rounds N --out-dir out` (oder neuen Subcommand) auf; Shards laufen sequentiell im selben Job. | Nur ein Dispatch/Kontext, aber **keine** parallele Shard-Matrix, gesamte Rundenkette gegen die 6-h-Hosted-Grenze; bei langen Läufen ungeeignet. Sinnvoll für Mock-CI, sehr schnelle Evals oder Self-hosted-Runner. |
+| C – Matrix über Runden | GitHub-Matrix mit einem Job pro Runde. | Matrix-Jobs haben keine sequentielle Abhängigkeit (Runde k+1 braucht Merge von k); ohne externen Orchestrator/Reusable-Workflow nicht tragfähig. Verworfen. |
+
+**Empfehlung:** A bleibt Produktionsdefault. Option B höchstens als explizit opt-in für kleine/schnelle Szenarien oder Self-hosted einführen; dabei müssen pro Runde neues `run_id`, `out/`-Persistenz, `stop_recommended`-Abbruch und Artefakt-Upload (mindestens am Ende, besser pro Runde) erhalten bleiben. Ein Auto-Dispatch von Runde k+1 aus Runde k per API ist nicht nötig und bleibt außerhalb des v1/v2-Standards.
+
+### 16.10 Weitere v2-Bausteine (priorisiert)
+
+| Thema | Status / Richtung |
+|-------|-------------------|
+| **G4 Kategorien↔Region** | v1: Kategorien werden in jeder Region über die volle Menge gesampelt. v2: Kategorie pro Region fixieren bzw. Region-Box auch auf diskreten Dimensionen; Kopplung mit `split`. |
+| **`split`-Operator** | Bewusst nicht in v1: Parent-Region in zwei Kinder teilen (2 Slots), inkl. `lineage_id`/Region-State/Budgetlogik. |
+| **G13 Rollback/Replay** | v2: manuelles `plan-round --from-round <k>` bzw. Operator-Override; kein automatisches HV-Rollback. |
+| **G18 Multi-Fidelity** | Außerhalb v1: Fidelity-Feld/Rungs (z. B. weniger Seeds `K`, Teilstrom) und MO-ASHA-artige Planung. Überschneidet sich mit Seed-Anzahl als Fidelity-Rung; erst nach stabilem v2-Seed-Modell. |
+| **G17 probabilistische Front** | Widerspruch klären: §7.1 sagt „Nicht in v1/v2“ für unsichere/probabilistische Pareto-Menge, die Gap-Tabelle nennt es v2. Empfehlung: nach hinten schieben, bis Bedarf/Kriterien konkret sind; ε-Dominanz und `epsilon_auto` bleiben der v2-Stand. |
+| **Per-Dataset-Fronten** | Kumulative Front mischt derzeit Datensätze über `dataset_fingerprint` hinweg. v2-Option: explizite Pro-Dataset-Archive/Fronten oder getrennte Läufe; Default bleibt global, solange Anwender Datasets trennen. |
+| **G12 Multi-Run-Artefaktsuche** | Niedrige Prio: Archivsuche über mehrere Runs/Branches per API; v1.1 fester `scenario_slug`-Slot reicht. |
+| **G25 Docker-Image** | Optionale Betriebsstufe; Toolchain-Cache ist umgesetzt. |
+| **Dashboard-Legacy-Cleanup** | `sdo-eval` schreibt noch Legacy-`eval.invocation`; kann bei v2-Umstellung entfernt werden (Pareo ignoriert die Felder bereits). |
+
+**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) erledigt, Dashboard-Umstellung (§16.8) offen; (2) G4 + `split`; (3) G13; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Multi-Round-in-einem-Actions-Run (§16.9) bleibt getrennt und optional.
