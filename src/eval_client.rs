@@ -2,11 +2,12 @@ use crate::agg::aggregate_objectives;
 use crate::config::{RepeatRows, Scenario};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 #[derive(Debug, Clone)]
 pub enum EvalOutcome {
@@ -250,64 +251,138 @@ fn run_raw_process(
     let binary = scenario
         .eval
         .binary
-        .clone()
-        .unwrap_or_else(|| "sdostream-clust-eval".into());
-    let mut cmd = Command::new(&binary);
-    cmd.current_dir(work_dir);
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::piped());
-    for arg in &scenario.eval.args {
-        cmd.arg(substitute(arg, params, work_dir, seed));
-    }
-    for (k, v) in params {
-        let flag = format!("--{}", k.replace('_', "-"));
-        if !scenario
-            .eval
-            .args
-            .iter()
-            .any(|a| a == &flag || a.starts_with(&format!("{flag}=")))
-        {
-            cmd.arg(flag);
-            cmd.arg(v);
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!("eval.binary fehlt (Nicht-Mock-Modus verlangt ein Eval-Binary)")
+        })?;
+    let capture_path = work_dir.join(format!(".pareo-stderr-{}.log", Uuid::new_v4()));
+    let result = (|| -> Result<RawRun> {
+        let stderr_file = File::create(&capture_path)
+            .with_context(|| format!("Stderr-Datei anlegen: {}", capture_path.display()))?;
+        let mut cmd = Command::new(binary);
+        cmd.current_dir(work_dir);
+        // File/null redirection avoids pipe-buffer deadlocks and lingering reader threads.
+        cmd.stdout(Stdio::null());
+        cmd.stderr(Stdio::from(stderr_file));
+        for arg in &scenario.eval.args {
+            cmd.arg(substitute(arg, params, work_dir, seed));
         }
-    }
+        for (k, v) in params {
+            let flag = format!("--{}", k.replace('_', "-"));
+            if !scenario
+                .eval
+                .args
+                .iter()
+                .any(|a| a == &flag || a.starts_with(&format!("{flag}=")))
+            {
+                cmd.arg(flag);
+                cmd.arg(v);
+            }
+        }
 
-    let start = Instant::now();
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("Eval starten: {binary}"))?;
-    loop {
-        if start.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(RawRun::Timeout {
-                elapsed_s: start.elapsed().as_secs_f64(),
-            });
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                cmd.pre_exec(|| {
+                    if libc::setpgid(0, 0) == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
         }
-        match child.try_wait()? {
-            Some(status) => {
-                let elapsed_s = start.elapsed().as_secs_f64();
-                let stderr = read_child_stderr(&mut child);
-                if !status.success() {
+
+        let mut spawn_attempts = 0u32;
+        let mut child = loop {
+            match cmd.spawn() {
+                Ok(child) => break child,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
+                    ) && spawn_attempts < 20 =>
+                {
+                    spawn_attempts += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => return Err(e).with_context(|| format!("Eval starten: {binary}")),
+            }
+        };
+        let start = Instant::now();
+        loop {
+            if start.elapsed() > timeout {
+                kill_process_tree(&mut child);
+                wait_after_kill(&mut child);
+                return Ok(RawRun::Timeout {
+                    elapsed_s: start.elapsed().as_secs_f64(),
+                });
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let elapsed_s = start.elapsed().as_secs_f64();
+                    let stderr = read_capped(&capture_path, 16 * 1024);
+                    if !status.success() {
+                        return Ok(RawRun::Failed {
+                            reason: eval_exit_reason(status.code(), &stderr),
+                            elapsed_s,
+                        });
+                    }
+                    return Ok(RawRun::Exited { elapsed_s });
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    kill_process_tree(&mut child);
+                    wait_after_kill(&mut child);
                     return Ok(RawRun::Failed {
-                        reason: eval_exit_reason(status.code(), &stderr),
-                        elapsed_s,
+                        reason: format!("wait failed: {e}"),
+                        elapsed_s: start.elapsed().as_secs_f64(),
                     });
                 }
-                return Ok(RawRun::Exited { elapsed_s });
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    })();
+    // On Unix removing open files is fine; descendants are terminated with the process group.
+    let _ = fs::remove_file(&capture_path);
+    result
+}
+
+fn kill_process_tree(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        let pid = child.id() as libc::pid_t;
+        if pid > 0 {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+}
+
+fn wait_after_kill(child: &mut Child) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
         }
     }
 }
 
-fn read_child_stderr(child: &mut std::process::Child) -> Vec<u8> {
+fn read_capped(path: &Path, limit: u64) -> Vec<u8> {
     let mut buf = Vec::new();
-    if let Some(mut err) = child.stderr.take() {
-        let _ = err.read_to_end(&mut buf);
-    }
-    if let Some(mut out) = child.stdout.take() {
-        let _ = std::io::copy(&mut out, &mut std::io::sink());
+    if let Ok(file) = File::open(path) {
+        let _ = file.take(limit).read_to_end(&mut buf);
     }
     buf
 }

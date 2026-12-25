@@ -108,23 +108,49 @@ for ((dispatched = 0; dispatched < max_rounds; dispatched++)); do
     continue
   fi
 
-  before_ids="$(gh run list --repo "$repo" --workflow "$workflow" \
-    --event workflow_dispatch --limit 50 --json databaseId --jq '.[].databaseId')"
+  dispatch_since="$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 
   echo "Dispatch round $round: scenario=$scenario ref=$ref${prior:+ prior=$prior}"
   "${dispatch[@]}"
 
   run_id=""
   for ((attempt = 0; attempt < 30; attempt++)); do
-    ids="$(gh run list --repo "$repo" --workflow "$workflow" \
-      --event workflow_dispatch --limit 50 --json databaseId --jq '.[].databaseId')"
-    while IFS= read -r id; do
-      [[ -z "$id" ]] && continue
-      if ! printf '%s\n' "$before_ids" | grep -qx -- "$id"; then
-        run_id="$id"
-        break
-      fi
-    done <<<"$ids"
+    runs_json="$(gh run list --repo "$repo" --workflow "$workflow" \
+      --branch "$ref" --event workflow_dispatch --limit 100 \
+      --json databaseId,createdAt,displayTitle)"
+    run_id="$(python3 - "$runs_json" "$scenario" "$round" "$dispatch_since" <<'PY'
+import datetime
+import json
+import sys
+
+runs = json.loads(sys.argv[1])
+scenario, round_index, since_raw = sys.argv[2], sys.argv[3], sys.argv[4]
+expected = {
+    f"pareo {scenario} r{round_index}",
+    f"pareo-mock {scenario} r{round_index}",
+}
+
+
+def parse_ts(value: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+since = parse_ts(since_raw)
+matches = []
+for run in runs:
+    title = str(run.get("displayTitle") or "")
+    if title not in expected:
+        continue
+    try:
+        created = parse_ts(str(run.get("createdAt") or ""))
+    except ValueError:
+        continue
+    if created >= since:
+        matches.append((created, int(run["databaseId"])))
+matches.sort(reverse=True)
+print(matches[0][1] if matches else "")
+PY
+)"
     [[ -n "$run_id" ]] && break
     sleep "$poll_seconds"
   done

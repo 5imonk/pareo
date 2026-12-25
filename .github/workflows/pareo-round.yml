@@ -290,9 +290,11 @@ jobs:
           if [[ -n "${PRIOR}" ]]; then
             gh run download "$PRIOR" -n "pareo-state-round-$(( ${{ inputs.round_index }} - 1 ))" -D out
           elif [[ "${FALLBACK}" == "true" ]]; then
-            run_id=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
-              --jq --arg name "pareo-archive-${slug}" \
-              '[.artifacts[] | select(.name==$name and .expired==false)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            run_id=$(python3 scripts/find_archive_run.py \
+              --repo "${{ github.repository }}" \
+              --workflow "pareo-round.yml" \
+              --scenario-slug "${slug}" \
+              --branch "${GITHUB_REF_NAME}")
             if [[ -z "$run_id" ]]; then
               echo "Kein State und kein Archiv — Abbruch"
               exit 1
@@ -338,7 +340,7 @@ jobs:
   shard:
     needs: [build-eval-toolchain, build-pareo, prepare-data, plan]
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
@@ -424,11 +426,36 @@ jobs:
           N_REGIONS: ${{ needs.plan.outputs.n_regions }}
         run: |
           set -euo pipefail
+          failed_file="$(mktemp)"
+          trap 'rm -f "${failed_file}"' EXIT
+          python3 scripts/failed_shard_jobs.py \
+            --repo "${{ github.repository }}" \
+            --run-id "${{ github.run_id }}" > "${failed_file}"
           for i in $(seq 0 $((N_REGIONS - 1))); do
-            mkdir -p "out/round-${ROUND}/shard-${i}"
-            gh run download "${{ github.run_id }}" \
-              -n "trials-round-${ROUND}-shard-${i}" \
-              -D "out/round-${ROUND}/shard-${i}" || true
+            target="out/round-${ROUND}/shard-${i}"
+            artifact="trials-round-${ROUND}-shard-${i}"
+            mkdir -p "${target}"
+            if grep -qx "${i}" "${failed_file}"; then
+              if gh run download "${{ github.run_id }}" -n "${artifact}" -D "${target}"; then
+                continue
+              fi
+              echo "Artifact ${artifact} fehlt; Shard-Job ${i} war nicht erfolgreich — toleriert"
+              continue
+            fi
+            downloaded=false
+            for attempt in 1 2 3; do
+              if gh run download "${{ github.run_id }}" -n "${artifact}" -D "${target}"; then
+                downloaded=true
+                break
+              fi
+              if (( attempt < 3 )); then
+                sleep $((attempt * 5))
+              fi
+            done
+            if [[ "${downloaded}" != "true" ]]; then
+              echo "Artifact ${artifact} eines erfolgreichen Shard-Jobs konnte nicht geladen werden" >&2
+              exit 1
+            fi
           done
       - name: Merge
         id: merge
@@ -465,12 +492,22 @@ jobs:
             out/global
             out/round-${{ inputs.round_index }}
           retention-days: 30
+      - name: Stage archive artifact
+        env:
+          SLUG: ${{ needs.plan.outputs.scenario_slug }}
+        run: |
+          set -euo pipefail
+          rm -rf archive-upload
+          mkdir -p archive-upload
+          cp out/global/archive.csv archive-upload/
+          cp out/global/archive_meta.json archive-upload/
+          if [[ -f out/global/hv_scale_bounds.json ]]; then
+            cp out/global/hv_scale_bounds.json archive-upload/
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: pareo-archive-${{ needs.plan.outputs.scenario_slug }}
-          path: |
-            out/global/archive.csv
-            out/global/archive_meta.json
+          path: archive-upload
           retention-days: 90
       - name: Auto-chain next round
         env:

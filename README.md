@@ -17,6 +17,7 @@ Regionsbasierte **Pareto-Hyperparametersuche** für genau zwei KPIs über einen 
 | Datei | Inhalt |
 |--------|--------|
 | [KONZEPT.md](KONZEPT.md) | Vollständige Spezifikation, Schema, Stopp-/Merge-Semantik, v2-Seeds (§16) |
+| [OFFENE_PUNKTE.md](OFFENE_PUNKTE.md) | Review-Backlog: Schwachstellen, Robustheitslücken und zurückgestellte Themen |
 | [REFERENZEN.md](REFERENZEN.md) | Literatur, Software und Links |
 | [AGENTS.md](AGENTS.md) | Kurzkontext für Beiträge und Agenten |
 | [trials/](trials/) | Messberichte und Protokolle zu Mock-/Live-Läufen |
@@ -62,6 +63,7 @@ Das vollständige Schema und alle Defaults stehen in [`KONZEPT.md`](KONZEPT.md) 
 ```bash
 cargo test                              # Kern + MockEvalBackend, ohne externes Eval
 python3 tests/test_ci_prepare_data.py   # Cut-/Provider-Auflösung für die Referenz-CI
+python3 tests/test_ci_scripts.py        # Szenario-Patcher, Pfadnormalisierung, Archivsuche
 ```
 
 Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-Gruppen, Timeouts, Aggregation, Provenance und den Mock-E2E-Lauf ab. Der Mock-CI-Workflow `.github/workflows/pareo-mock.yml` läuft mit `MOCK_EVAL=1` (2 Regionen × 5 Trials) und braucht kein externes Eval.

@@ -861,8 +861,25 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
             .push("mindestens ein search-Parameter erforderlich".into());
     }
 
-    if scenario.pareto.epsilon.iter().any(|e| *e < 0.0) {
-        report.errors.push("pareto.epsilon muss ≥ 0 sein".into());
+    if scenario
+        .pareto
+        .epsilon
+        .iter()
+        .any(|e| !e.is_finite() || *e < 0.0)
+    {
+        report
+            .errors
+            .push("pareto.epsilon muss ≥ 0 und endlich sein".into());
+    }
+    if !scenario.pareto.epsilon_floor.is_finite() || scenario.pareto.epsilon_floor <= 0.0 {
+        report
+            .errors
+            .push("pareto.epsilon_floor muss > 0 und endlich sein".into());
+    }
+    if let Some(href) = scenario.pareto.hv_ref {
+        if href.iter().any(|v| !v.is_finite()) {
+            report.errors.push("pareto.hv_ref muss endlich sein".into());
+        }
     }
     if let Some(auto) = &scenario.pareto.epsilon_auto {
         if !auto.factor.is_finite() || auto.factor <= 0.0 {
@@ -912,6 +929,54 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
 
     if scenario.eval.n_repeats.is_some_and(|n| n == 0) {
         report.errors.push("eval.n_repeats muss ≥ 1 sein".into());
+    }
+
+    let mut allowed_placeholders: std::collections::BTreeSet<String> = scenario
+        .space
+        .specs
+        .iter()
+        .map(|s| s.name.clone())
+        .collect();
+    allowed_placeholders.insert("out_dir".into());
+    allowed_placeholders.insert("seed".into());
+    for arg in &scenario.eval.args {
+        let mut rest = arg.as_str();
+        while let Some(start) = rest.find('{') {
+            if rest[..start].contains('}') {
+                report.errors.push(format!(
+                    "eval.args enthält eine unpassende '}}'-Klammer: {arg}"
+                ));
+                break;
+            }
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('}') else {
+                report.errors.push(format!(
+                    "eval.args enthält einen unvollständigen Platzhalter: {arg}"
+                ));
+                break;
+            };
+            let token = &after[..end];
+            if token.is_empty() || token.contains('{') || token.contains('}') {
+                report.errors.push(format!(
+                    "eval.args enthält einen ungültigen Platzhalter {{{token}}}: {arg}"
+                ));
+            } else if !allowed_placeholders.contains(token) {
+                report.errors.push(format!(
+                    "eval.args enthält unbekannten Platzhalter {{{token}}} (erlaubt: {})",
+                    allowed_placeholders
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            rest = &after[end + 1..];
+        }
+        if rest.contains('}') {
+            report.errors.push(format!(
+                "eval.args enthält eine unpassende '}}'-Klammer: {arg}"
+            ));
+        }
     }
 
     if scenario.eval.repeat_rows.is_none() && scenario.repeat_aggregation.source != AggSource::Pareo
@@ -1099,10 +1164,163 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
         );
     }
 
+    for (label, value) in [
+        ("explore_fraction", scenario.explore_fraction),
+        ("refine_fraction", scenario.refine_fraction),
+        ("wide_fraction", scenario.wide_fraction),
+    ] {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            report
+                .errors
+                .push(format!("{label} muss endlich und in [0, 1] liegen"));
+        }
+    }
     if (scenario.refine_fraction + scenario.wide_fraction - 1.0).abs() > 1e-6 {
         report
             .errors
             .push("refine_fraction + wide_fraction muss 1 ergeben".into());
+    }
+
+    if scenario.max_regions == 0 {
+        report.errors.push("max_regions muss ≥ 1 sein".into());
+    }
+    if scenario.max_proposal_resamples == 0 {
+        report
+            .errors
+            .push("max_proposal_resamples muss ≥ 1 sein".into());
+    }
+    if let Some(n) = scenario.trials_per_shard {
+        if n == 0 {
+            report.errors.push("trials_per_shard muss ≥ 1 sein".into());
+        }
+    }
+    if let Some(n) = scenario.eval_timing.trials_per_shard {
+        if n == 0 {
+            report
+                .errors
+                .push("eval_timing.trials_per_shard muss ≥ 1 sein".into());
+        }
+    }
+    if scenario.sampler_threshold == 0 {
+        report.errors.push("sampler_threshold muss ≥ 1 sein".into());
+    }
+
+    let region = &scenario.region;
+    for (label, value) in [
+        ("region.l_init", region.l_init),
+        ("region.l_min", region.l_min),
+        ("region.l_max", region.l_max),
+    ] {
+        if !value.is_finite() || value <= 0.0 {
+            report
+                .errors
+                .push(format!("{label} muss > 0 und endlich sein"));
+        }
+    }
+    if region.l_min > region.l_init || region.l_init > region.l_max {
+        report
+            .errors
+            .push("region muss l_min ≤ l_init ≤ l_max erfüllen".into());
+    }
+    if region.tau_succ == 0 {
+        report.errors.push("region.tau_succ muss ≥ 1 sein".into());
+    }
+    if region.tau_fail == 0 {
+        report.errors.push("region.tau_fail muss ≥ 1 sein".into());
+    }
+    if region.min_trials_to_discard == Some(0) {
+        report
+            .errors
+            .push("region.min_trials_to_discard muss ≥ 1 sein".into());
+    }
+    if !region.hv_success_eps.is_finite() || region.hv_success_eps < 0.0 {
+        report
+            .errors
+            .push("region.hv_success_eps muss ≥ 0 und endlich sein".into());
+    }
+
+    let score = &scenario.score;
+    for (label, value) in [
+        ("score.w_hv", score.w_hv),
+        ("score.w_ucb", score.w_ucb),
+        ("score.w_cover", score.w_cover),
+    ] {
+        if !value.is_finite() || value < 0.0 {
+            report
+                .errors
+                .push(format!("{label} muss ≥ 0 und endlich sein"));
+        }
+    }
+    if !score.region_overlap_lambda.is_finite()
+        || !(0.0..=1.0).contains(&score.region_overlap_lambda)
+    {
+        report
+            .errors
+            .push("score.region_overlap_lambda muss endlich und in [0, 1] liegen".into());
+    }
+
+    let stop = &scenario.stop;
+    if stop.max_rounds == Some(0) {
+        report.errors.push("stop.max_rounds muss ≥ 1 sein".into());
+    }
+    if stop.max_evals == Some(0) {
+        report.errors.push("stop.max_evals muss ≥ 1 sein".into());
+    }
+    if let Some(eps) = stop.hv_eps {
+        if !eps.is_finite() || eps < 0.0 {
+            report
+                .errors
+                .push("stop.hv_eps muss ≥ 0 und endlich sein".into());
+        }
+    }
+    if stop.hv_patience == Some(0) {
+        report.errors.push("stop.hv_patience muss ≥ 1 sein".into());
+    }
+    for (label, value) in [
+        ("stop.compute_budget_s", stop.compute_budget_s),
+        ("stop.wall_budget_s", stop.wall_budget_s),
+    ] {
+        if let Some(v) = value {
+            if !v.is_finite() || v <= 0.0 {
+                report
+                    .errors
+                    .push(format!("{label} muss > 0 und endlich sein"));
+            }
+        }
+    }
+
+    let timing = &scenario.eval_timing;
+    for (label, value) in [
+        ("eval_timing.trial_timeout_s", timing.trial_timeout_s),
+        (
+            "eval_timing.trial_elapsed_upper_s",
+            timing.trial_elapsed_upper_s,
+        ),
+    ] {
+        if let Some(v) = value {
+            if !v.is_finite() || v <= 0.0 {
+                report
+                    .errors
+                    .push(format!("{label} muss > 0 und endlich sein"));
+            }
+        }
+    }
+    if !timing.per_trial_timeout_margin.is_finite() || timing.per_trial_timeout_margin <= 0.0 {
+        report
+            .errors
+            .push("eval_timing.per_trial_timeout_margin muss > 0 und endlich sein".into());
+    }
+    if !timing.job_overhead_s.is_finite() || timing.job_overhead_s < 0.0 {
+        report
+            .errors
+            .push("eval_timing.job_overhead_s muss ≥ 0 und endlich sein".into());
+    }
+    if !timing.max_timeout_fraction.is_finite()
+        || !(0.0..=1.0).contains(&timing.max_timeout_fraction)
+    {
+        report
+            .errors
+            .push("eval_timing.max_timeout_fraction muss endlich und in [0, 1] liegen".into());
     }
 
     if scenario.space_version.is_empty() {
@@ -1405,6 +1623,103 @@ mod tests {
             "repeat_aggregation": {"repeat_agg": "median", "per_objective": {}}
         }));
         assert_ne!(id, other_agg.eval_identity());
+    }
+
+    #[test]
+    fn unknown_eval_placeholder_is_rejected_and_known_ones_pass() {
+        let mut sc: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]},
+            "eval": {"args": ["--out-dir", "{out_dir}", "--x", "{x}", "--seed", "{seed}"]}
+        }"#,
+        )
+        .unwrap();
+        assert!(validate_scenario(&sc).errors.is_empty());
+        sc.eval.args.push("{bogus}".into());
+        let r = validate_scenario(&sc);
+        assert!(
+            r.errors
+                .iter()
+                .any(|e| e.contains("unbekannten Platzhalter")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn numeric_validation_rejects_out_of_range_and_inconsistent_values() {
+        let base: serde_json::Value = serde_json::json!({
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]}
+        });
+        let cases = [
+            (
+                serde_json::json!({"explore_fraction": 1.5}),
+                "explore_fraction",
+            ),
+            (
+                serde_json::json!({"refine_fraction": 0.5, "wide_fraction": 0.2}),
+                "refine_fraction + wide_fraction",
+            ),
+            (serde_json::json!({"max_regions": 0}), "max_regions"),
+            (
+                serde_json::json!({"max_proposal_resamples": 0}),
+                "max_proposal_resamples",
+            ),
+            (
+                serde_json::json!({"region": {"l_min": 0.9, "l_init": 0.5, "l_max": 1.0}}),
+                "l_min",
+            ),
+            (serde_json::json!({"region": {"tau_fail": 0}}), "tau_fail"),
+            (
+                serde_json::json!({"region": {"hv_success_eps": -0.1}}),
+                "hv_success_eps",
+            ),
+            (serde_json::json!({"score": {"w_hv": -1.0}}), "w_hv"),
+            (
+                serde_json::json!({"score": {"region_overlap_lambda": 2.0}}),
+                "region_overlap_lambda",
+            ),
+            (serde_json::json!({"stop": {"max_rounds": 0}}), "max_rounds"),
+            (serde_json::json!({"stop": {"hv_eps": -0.1}}), "hv_eps"),
+            (
+                serde_json::json!({"stop": {"hv_patience": 0}}),
+                "hv_patience",
+            ),
+            (
+                serde_json::json!({"stop": {"wall_budget_s": 0.0}}),
+                "wall_budget_s",
+            ),
+            (
+                serde_json::json!({"pareto": {"epsilon_floor": 0.0}}),
+                "epsilon_floor",
+            ),
+            (
+                serde_json::json!({"pareto": {"epsilon": [-0.1, 0.0]}}),
+                "pareto.epsilon",
+            ),
+        ];
+        for (override_json, needle) in cases {
+            let mut v = base.clone();
+            if let (Some(dst), Some(src)) = (v.as_object_mut(), override_json.as_object()) {
+                for (k, val) in src {
+                    dst.insert(k.clone(), val.clone());
+                }
+            }
+            let sc: Scenario = serde_json::from_value(v).unwrap();
+            let r = validate_scenario(&sc);
+            assert!(
+                r.errors.iter().any(|e| e.contains(needle)),
+                "expected {needle} for {override_json}, got {:?}",
+                r.errors
+            );
+        }
     }
 
     #[test]

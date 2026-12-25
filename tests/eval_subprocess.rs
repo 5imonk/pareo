@@ -74,6 +74,59 @@ printf 'f1,f2\n%s,1.0\n' "$x0" > "$out/summary.csv"
 }
 
 #[test]
+fn subprocess_large_stdout_and_stderr_do_not_deadlock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = write_script(
+        tmp.path(),
+        r#"#!/usr/bin/env bash
+set -eu
+out="."
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --out-dir) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+mkdir -p "$out"
+printf '%*s' 200000 '' | tr ' ' x >&2
+printf '%*s' 200000 '' | tr ' ' y
+printf 'f1,f2\n0.25,0.75\n' > "$out/summary.csv"
+"#,
+    );
+    let scenario = scenario_with_binary(&bin);
+    let eval = SubprocessEval::new(scenario);
+    let work = tmp.path().join("t-large-output");
+    match eval.evaluate(&BTreeMap::new(), &work, Duration::from_secs(5)) {
+        EvalOutcome::Ok { obj, .. } => {
+            assert!((obj[0] - 0.25).abs() < 1e-9);
+            assert!((obj[1] - 0.75).abs() < 1e-9);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn subprocess_timeout_kills_descendants_in_process_group() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("descendant-survived");
+    let body = format!(
+        "#!/usr/bin/env bash\nset -euo pipefail\n( sleep 0.6; touch '{}' ) &\nwait\n",
+        marker.display()
+    );
+    let bin = write_script(tmp.path(), &body);
+    let scenario = scenario_with_binary(&bin);
+    let eval = SubprocessEval::new(scenario);
+    let work = tmp.path().join("t-group-timeout");
+    match eval.evaluate(&BTreeMap::new(), &work, Duration::from_millis(150)) {
+        EvalOutcome::Timeout { .. } => {}
+        other => panic!("timeout erwartet, bekam {other:?}"),
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(!marker.exists(), "descendant process survived timeout");
+}
+
+#[test]
 fn subprocess_timeout_and_exit_and_nan() {
     let tmp = tempfile::tempdir().unwrap();
     let sleeper = write_script(tmp.path(), "#!/usr/bin/env bash\nsleep 5\n");

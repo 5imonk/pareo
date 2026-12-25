@@ -10,13 +10,14 @@ Kurzer Kontext für Agenten und Beiträge in diesem Ordner.
 - KPI-Werte kommen aus der **Eval-CSV** (zwei deklarierte Zielspalten; optional Seed-Aggregation). Legacy `source=eval`: Eval-Interna (Suche, Seeds, Aggregation) sind Anwenderverantwortung. v2 `source=pareo`: Pareo startet pro Seed einen Subprozess (`{seed}`, `K=eval.n_repeats`) und aggregiert sense-aware pro Objective. v1: keine `derived`-Sonderfälle im Core.
 - Ergebnis: **kumulative** Pareto-Front + Round-Delta; keine Skalarwertung.
 
-Ausführlich: `KONZEPT.md` (Gaps **§14.2** inkl. G21–G26; Challenge **§14.7**; Infrastruktur **§10.0 / §14.8**; Archive **§10.2 / G12**; ε **§7.1 / G17**; Latenz **§5.4 / G16**; GA-Build **§10.1 / G15**; v2-Seeds/Aggregation **§16**).
+Ausführlich: `KONZEPT.md` (Gaps **§14.2** inkl. G21–G26; Challenge **§14.7**; Infrastruktur **§10.0 / §14.8**; Archive **§10.2 / G12**; ε **§7.1 / G17**; Latenz **§5.4 / G16**; GA-Build **§10.1 / G15**; v2-Seeds/Aggregation **§16**). Offene Schwachstellen, Robustheitslücken und zurückgestellte Themen: `OFFENE_PUNKTE.md`.
 
 ## Struktur
 
 ```
 pareo/
 ├── KONZEPT.md
+├── OFFENE_PUNKTE.md      # Review-Backlog: Schwachstellen, Robustheitslücken, offene Themen
 ├── AGENTS.md
 ├── src/
 │   ├── main.rs
@@ -32,7 +33,7 @@ pareo/
 │   ├── orchestrator.rs
 │   └── config.rs
 ├── ci/scenarios/         # Szenarien; Dashboard `#pareo` schreibt hierher
-├── scripts/              # CI-Helfer: Szenario-Pfade, Dataset-Cuts, Run-Until-Stop
+├── scripts/              # CI-Helfer: Szenario-Pfade, Dataset-Cuts, Archivsuche, Shard-Download, Run-Until-Stop
 ├── trials/
 └── out/                  # global/archive, round-<k>/…
 ```
@@ -74,7 +75,7 @@ pareo/
 ## Wie testen
 
 - **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, generischer Eval-Vertrag, v2 Seed-Gruppe/Timeout/Aggregation/Provenance. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
-- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7). Python: `python3 tests/test_ci_prepare_data.py` für die Cut→Provider-Auflösung.
+- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7). Python: `python3 tests/test_ci_prepare_data.py` für die Cut→Provider-Auflösung und `python3 tests/test_ci_scripts.py` für Patcher, Pfadnormalisierung und Archivsuche.
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten

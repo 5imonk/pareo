@@ -137,22 +137,34 @@ pub fn fps(n: usize, candidates: &[Vec<f64>], first: Vec<f64>) -> Vec<Vec<f64>> 
     if n == 0 {
         return Vec::new();
     }
-    let mut chosen = vec![first];
+    let mut chosen = vec![first.clone()];
+    let mut used = vec![false; candidates.len()];
+    for (idx, c) in candidates.iter().enumerate() {
+        if l2(&first, c) <= 1e-12 {
+            used[idx] = true;
+        }
+    }
     while chosen.len() < n {
-        let mut best = None;
-        let mut best_d = -1.0;
-        for c in candidates {
+        let mut best: Option<usize> = None;
+        let mut best_d = 0.0;
+        for (idx, c) in candidates.iter().enumerate() {
+            if used[idx] {
+                continue;
+            }
             let d = chosen
                 .iter()
                 .map(|p| l2(p, c))
                 .fold(f64::INFINITY, f64::min);
-            if d > best_d {
+            if d > best_d + 1e-12 {
                 best_d = d;
-                best = Some(c.clone());
+                best = Some(idx);
             }
         }
         match best {
-            Some(p) => chosen.push(p),
+            Some(idx) => {
+                used[idx] = true;
+                chosen.push(candidates[idx].clone());
+            }
             None => break,
         }
     }
@@ -262,6 +274,18 @@ mod tests {
         let pts = fps(3, &cands, vec![0.0, 0.0]);
         assert_eq!(pts.len(), 3);
         assert_eq!(pts[0], vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn fps_dedups_and_stops_when_candidates_are_exhausted() {
+        let cands = vec![
+            vec![0.0, 0.0],
+            vec![0.0, 0.0],
+            vec![1.0, 0.0],
+            vec![1.0, 0.0],
+        ];
+        let pts = fps(5, &cands, vec![0.0, 0.0]);
+        assert_eq!(pts, vec![vec![0.0, 0.0], vec![1.0, 0.0]]);
     }
 
     #[test]

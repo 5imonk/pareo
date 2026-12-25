@@ -101,6 +101,7 @@ fn validate_space_fails_when_declared_dataset_file_is_missing() {
           "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
           "space": {"specs": [{"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0}]},
           "eval": {
+            "binary": "/bin/true",
             "csv": "summary.csv",
             "csv_columns": ["f1","f2"],
             "args": ["--data-dir", "DATA_DIR", "--file", "external/rialto.arff"]

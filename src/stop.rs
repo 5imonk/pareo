@@ -43,6 +43,8 @@ pub fn evaluate_stop(cfg: &StopConfig, input: &StopInput) -> StopDecision {
     let hv_ready = input.n_ok >= 5 && input.hv_scale_ok;
     if hv_ready {
         if let (Some(hv), Some(prev)) = (input.hv, input.hv_prev) {
+            // Relative HV gain is undefined for a non-positive previous HV;
+            // in that case no hv_eps/hv_patience reason is derived from it.
             if prev > 0.0 {
                 let rel = (hv - prev) / prev;
                 let below = match cfg.hv_eps {
@@ -214,6 +216,27 @@ mod tests {
             },
         );
         assert!(d.reasons.iter().any(|r| r == "hv_patience"));
+    }
+
+    #[test]
+    fn non_positive_previous_hv_does_not_trigger_hv_stop() {
+        let cfg = StopConfig {
+            hv_eps: Some(0.01),
+            hv_patience: Some(1),
+            ..StopConfig::default()
+        };
+        let d = evaluate_stop(
+            &cfg,
+            &StopInput {
+                n_ok: 10,
+                hv: Some(0.0),
+                hv_prev: Some(0.0),
+                hv_stall_rounds: 3,
+                hv_scale_ok: true,
+                ..StopInput::default()
+            },
+        );
+        assert!(!d.stop_recommended, "{d:?}");
     }
 
     #[test]

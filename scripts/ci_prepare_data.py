@@ -18,7 +18,13 @@ from pathlib import Path
 
 
 def normalize_path(value: str) -> str:
-    return value.replace("\\", "/").lstrip("./").rstrip("/")
+    path = value.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    path = path.rstrip("/")
+    if any(part == ".." for part in path.split("/")):
+        raise SystemExit(f"Pfad darf kein '..' enthalten: {value!r}")
+    return path
 
 
 def is_external(path: str) -> bool:

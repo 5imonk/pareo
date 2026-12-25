@@ -142,6 +142,19 @@ pub fn validate_space(scenario_path: &Path, probe: bool, mock: bool) -> Result<V
     let mock = mock_requested(mock);
     let mut report = crate::config::validate_scenario(&scenario);
     if !mock
+        && scenario
+            .eval
+            .binary
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
+        report
+            .errors
+            .push("eval.binary fehlt im Nicht-Mock-Modus (kein Default-Binary)".into());
+    }
+    if !mock
         && scenario.dataset.data_repo_sha.is_none()
         && scenario.dataset.content_sha256.is_none()
     {
@@ -209,6 +222,20 @@ pub fn validate_space(scenario_path: &Path, probe: bool, mock: bool) -> Result<V
     }
     println!("validate-space ok ({})", scenario.slug());
     Ok(report)
+}
+
+fn require_eval_binary(scenario: &Scenario) -> Result<()> {
+    if scenario
+        .eval
+        .binary
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty()
+    {
+        bail!("eval.binary fehlt im Nicht-Mock-Modus (kein Default-Binary)");
+    }
+    Ok(())
 }
 
 fn backend(scenario: &Scenario, mock: bool) -> Box<dyn EvalBackend> {
@@ -407,6 +434,7 @@ pub fn run_shard(
     }
     require_valid(&scenario)?;
     if !mock_requested(mock) {
+        require_eval_binary(&scenario)?;
         require_dataset_file(&scenario, scenario_path)?;
     }
     let paths = Paths::new(out_dir);
@@ -944,7 +972,7 @@ pub fn merge_round(
         None => 0.0,
     };
 
-    persist_bounds_if_needed(&paths, &scenario, round_index, &world)?;
+    persist_bounds_if_needed(&paths, &scenario, round_index, &world, frozen)?;
 
     let n_ok_archive = archive_after.iter().filter(|t| t.is_ok()).count() as u32;
     let n_timeout = round_all
@@ -1106,6 +1134,8 @@ pub fn merge_round(
     )?;
 
     let compute_s: f64 = archive_after.iter().map(|t| t.elapsed_s.max(0.0)).sum();
+    // Approximation: starts at plan-round and ends at merge. Build/prepare/download
+    // time before plan-round and dispatch overhead are intentionally not included.
     let round_wall_s = if plan.started_at_unix_s > 0.0 {
         (now_unix_s() - plan.started_at_unix_s).max(0.0)
     } else {
@@ -1334,19 +1364,28 @@ fn load_frozen_bounds(
         return Ok(None);
     }
     let p = paths.hv_bounds();
-    if !p.exists() {
-        return Ok(None);
+    if p.exists() {
+        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(p)?)?;
+        let min = [
+            v["min"][0].as_f64().unwrap_or(0.0),
+            v["min"][1].as_f64().unwrap_or(0.0),
+        ];
+        let max = [
+            v["max"][0].as_f64().unwrap_or(1.0),
+            v["max"][1].as_f64().unwrap_or(1.0),
+        ];
+        return Ok(Some((min, max)));
     }
-    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(p)?)?;
-    let min = [
-        v["min"][0].as_f64().unwrap_or(0.0),
-        v["min"][1].as_f64().unwrap_or(0.0),
-    ];
-    let max = [
-        v["max"][0].as_f64().unwrap_or(1.0),
-        v["max"][1].as_f64().unwrap_or(1.0),
-    ];
-    Ok(Some((min, max)))
+    // Archive fallbacks only carry archive.csv + archive_meta.json; reconstruct
+    // frozen HV bounds from the persisted archive metadata when the sidecar is gone.
+    if let Some(meta) = load_meta(paths)? {
+        if let (Some(min), Some(max)) = (meta.hv_bounds_min, meta.hv_bounds_max) {
+            if min.iter().chain(max.iter()).all(|v| v.is_finite()) {
+                return Ok(Some((min, max)));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn persist_bounds_if_needed(
@@ -1354,13 +1393,27 @@ fn persist_bounds_if_needed(
     scenario: &Scenario,
     round_index: u32,
     world: &HvWorld,
+    frozen: Option<([f64; 2], [f64; 2])>,
 ) -> Result<()> {
     if scenario.pareto.hv_scale != HvScale::FixedAfterRound {
         return Ok(());
     }
     let after = scenario.pareto.hv_scale_fixed_after_round.unwrap_or(0);
-    if round_index == after {
-        let v = serde_json::json!({"min": world.min, "max": world.max, "round": round_index});
+    let bounds = if round_index == after {
+        Some((world.min, world.max))
+    } else if let Some(frozen) = frozen {
+        // After an archive fallback the sidecar may be gone; rewrite it from the
+        // reconstructed frozen bounds so later state artifacts keep the scale.
+        if paths.hv_bounds().exists() {
+            None
+        } else {
+            Some(frozen)
+        }
+    } else {
+        None
+    };
+    if let Some((min, max)) = bounds {
+        let v = serde_json::json!({"min": min, "max": max, "round": after});
         fs::write(paths.hv_bounds(), serde_json::to_string_pretty(&v)?)?;
     }
     Ok(())
@@ -1403,66 +1456,76 @@ pub fn run_global_lhs(
     let units = lhs(budget as usize, n_search, &mut rng);
     let fp = scenario.dataset_fingerprint(mock);
     let identity = scenario.eval_identity();
-    let timeout = Duration::from_secs_f64(5.0);
+    let timeout = Duration::from_secs_f64(
+        scenario
+            .eval_timing
+            .resolved_trial_timeout_s()
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .unwrap_or(30.0),
+    );
     let mut trials = Vec::new();
-    let tmp = std::env::temp_dir().join(format!("pareo-g20-{seed}"));
-    let _ = fs::create_dir_all(&tmp);
-    for (i, unit) in units.into_iter().enumerate() {
-        let p = decode_unit(&scenario.space.specs, &unit)?;
-        let hash = param_hash(
-            &scenario.space_version,
-            &fp,
-            &scenario.space.specs,
-            &p.values,
-            &identity,
-        );
-        let work = tmp.join(format!("t{i}"));
-        let outcome = eval.evaluate(&p.values, &work, timeout);
-        let (status, obj, elapsed, reason) = match outcome {
-            EvalOutcome::Ok { obj, elapsed_s } => (TrialStatus::Ok, obj, elapsed_s, None),
-            EvalOutcome::Timeout { elapsed_s, reason } => {
-                (TrialStatus::Timeout, [f64::NAN; 2], elapsed_s, Some(reason))
-            }
-            EvalOutcome::EvalError { reason, elapsed_s } => (
-                TrialStatus::EvalError,
-                [f64::NAN; 2],
-                elapsed_s,
-                Some(reason),
-            ),
-            EvalOutcome::InvalidMetric { reason, elapsed_s } => (
-                TrialStatus::InvalidMetric,
-                [f64::NAN; 2],
-                elapsed_s,
-                Some(reason),
-            ),
-        };
-        trials.push(Trial {
-            run_id: format!("g20-{seed}"),
-            round_index: 0,
-            region_id: "global".into(),
-            lineage_id: "global".into(),
-            shard_index: 0,
-            param_hash: hash,
-            status,
-            obj,
-            elapsed_s: elapsed,
-            scenario_name: scenario.slug().into(),
-            space_version: scenario.space_version.clone(),
-            dataset_fingerprint: fp.clone(),
-            pareo_version: PAREO_VERSION.into(),
-            scenario_seed: seed,
-            eval_seeds: if scenario.uses_pareo_seeds() {
-                scenario.eval_seed_block()
-            } else {
-                Vec::new()
-            },
-            shard_seed: None,
-            error_reason: reason,
-            params: p.values,
-            continuous: p.continuous,
-        });
-    }
-    Ok(trials)
+    let tmp = std::env::temp_dir().join(format!("pareo-g20-{seed}-{}", Uuid::new_v4()));
+    fs::create_dir_all(&tmp)?;
+    let result = (|| -> Result<Vec<Trial>> {
+        for (i, unit) in units.into_iter().enumerate() {
+            let p = decode_unit(&scenario.space.specs, &unit)?;
+            let hash = param_hash(
+                &scenario.space_version,
+                &fp,
+                &scenario.space.specs,
+                &p.values,
+                &identity,
+            );
+            let work = tmp.join(format!("t{i}"));
+            let outcome = eval.evaluate(&p.values, &work, timeout);
+            let (status, obj, elapsed, reason) = match outcome {
+                EvalOutcome::Ok { obj, elapsed_s } => (TrialStatus::Ok, obj, elapsed_s, None),
+                EvalOutcome::Timeout { elapsed_s, reason } => {
+                    (TrialStatus::Timeout, [f64::NAN; 2], elapsed_s, Some(reason))
+                }
+                EvalOutcome::EvalError { reason, elapsed_s } => (
+                    TrialStatus::EvalError,
+                    [f64::NAN; 2],
+                    elapsed_s,
+                    Some(reason),
+                ),
+                EvalOutcome::InvalidMetric { reason, elapsed_s } => (
+                    TrialStatus::InvalidMetric,
+                    [f64::NAN; 2],
+                    elapsed_s,
+                    Some(reason),
+                ),
+            };
+            trials.push(Trial {
+                run_id: format!("g20-{seed}"),
+                round_index: 0,
+                region_id: "global".into(),
+                lineage_id: "global".into(),
+                shard_index: 0,
+                param_hash: hash,
+                status,
+                obj,
+                elapsed_s: elapsed,
+                scenario_name: scenario.slug().into(),
+                space_version: scenario.space_version.clone(),
+                dataset_fingerprint: fp.clone(),
+                pareo_version: PAREO_VERSION.into(),
+                scenario_seed: seed,
+                eval_seeds: if scenario.uses_pareo_seeds() {
+                    scenario.eval_seed_block()
+                } else {
+                    Vec::new()
+                },
+                shard_seed: None,
+                error_reason: reason,
+                params: p.values,
+                continuous: p.continuous,
+            });
+        }
+        Ok(trials)
+    })();
+    let _ = fs::remove_dir_all(&tmp);
+    result
 }
 
 pub fn hv_of_trials(trials: &[Trial], scenario: &Scenario) -> f64 {
@@ -1628,6 +1691,43 @@ mod tests {
             assert!(!r2.last_chance);
             assert!((r2.l - 0.4).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn frozen_bounds_fall_back_to_archive_meta_when_sidecar_is_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path();
+        let paths = Paths::new(out);
+        fs::create_dir_all(paths.global()).unwrap();
+        let meta = ArchiveMeta {
+            space_version: "1".into(),
+            dataset_fingerprint: "mock:x".into(),
+            last_round_index: 1,
+            scenario_slug: "x".into(),
+            eval_identity: String::new(),
+            hv_prev: Some(0.5),
+            hv_stall_rounds: 0,
+            wall_s: 1.0,
+            hv_bounds_min: Some([-2.0, -3.0]),
+            hv_bounds_max: Some([4.0, 5.0]),
+        };
+        fs::write(paths.archive_meta(), serde_json::to_string(&meta).unwrap()).unwrap();
+        let scenario: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]},
+            "pareto": {"hv_scale": "fixed_after_round", "hv_scale_fixed_after_round": 0}
+        }"#,
+        )
+        .unwrap();
+        assert!(!paths.hv_bounds().exists());
+        assert_eq!(
+            load_frozen_bounds(&paths, &scenario, 2).unwrap(),
+            Some(([-2.0, -3.0], [4.0, 5.0]))
+        );
     }
 
     #[test]

@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Tests für CI-Helferskripte (Szenario-Patcher, Pfadnormalisierung, Archivsuche)."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import ci_prepare_data as prep  # noqa: E402
+import ci_prepare_eval_scenario as patcher  # noqa: E402
+import failed_shard_jobs as shards  # noqa: E402
+import find_archive_run as finder  # noqa: E402
+
+
+class PrepareDataPathTests(unittest.TestCase):
+    def test_normalize_strips_only_explicit_dot_slash(self) -> None:
+        self.assertEqual(prep.normalize_path("./external/rialto.arff"), "external/rialto.arff")
+        self.assertEqual(prep.normalize_path(".hidden/file.arff"), ".hidden/file.arff")
+        self.assertEqual(prep.normalize_path("external/./rialto.arff"), "external/./rialto.arff")
+
+    def test_normalize_rejects_parent_traversal(self) -> None:
+        for value in ("../secret.arff", "external/../secret.arff", "external/.."):
+            with self.assertRaises(SystemExit):
+                prep.normalize_path(value)
+
+
+class PrepareEvalScenarioTests(unittest.TestCase):
+    def test_replaces_separate_and_equals_data_dir(self) -> None:
+        self.assertEqual(
+            patcher.patch_eval_args(["--data-dir", "/old", "--file", "x"], "/new"),
+            ["--data-dir", "/new", "--file", "x"],
+        )
+        self.assertEqual(
+            patcher.patch_eval_args(["--data-dir=/old", "--file", "x"], "/new"),
+            ["--data-dir", "/new", "--file", "x"],
+        )
+
+    def test_prepends_data_dir_when_absent(self) -> None:
+        self.assertEqual(
+            patcher.patch_eval_args(["--file", "x"], "/new"),
+            ["--data-dir", "/new", "--file", "x"],
+        )
+
+
+class FindArchiveRunTests(unittest.TestCase):
+    def test_filters_workflow_success_expired_and_branch_with_pagination(self) -> None:
+        calls: list[str] = []
+
+        def fake_gh(endpoint: str) -> dict:
+            calls.append(endpoint)
+            if "workflows/pareo-round.yml/runs" in endpoint:
+                if "&page=1" in endpoint:
+                    return {
+                        "workflow_runs": [
+                            {
+                                "id": 10,
+                                "path": ".github/workflows/pareo-round.yml",
+                                "event": "workflow_dispatch",
+                                "conclusion": "success",
+                                "head_branch": "main",
+                                "created_at": "2026-01-03T00:00:00Z",
+                            }
+                        ]
+                        + [
+                            {
+                                "id": 100 + i,
+                                "path": ".github/workflows/pareo-round.yml",
+                                "event": "workflow_dispatch",
+                                "conclusion": "success",
+                                "head_branch": "main",
+                                "created_at": "2026-01-01T00:00:00Z",
+                            }
+                            for i in range(99)
+                        ]
+                    }
+                return {
+                    "workflow_runs": [
+                        {
+                            "id": 11,
+                            "path": ".github/workflows/pareo-round.yml",
+                            "event": "workflow_dispatch",
+                            "conclusion": "success",
+                            "head_branch": "main",
+                            "created_at": "2026-01-04T00:00:00Z",
+                        }
+                    ]
+                }
+            if "/runs/10/artifacts" in endpoint:
+                return {
+                    "artifacts": [
+                        {"name": "pareo-archive-slug", "expired": True}
+                    ]
+                }
+            if "/runs/11/artifacts" in endpoint:
+                return {
+                    "artifacts": [
+                        {"name": "pareo-archive-slug", "expired": False}
+                    ]
+                }
+            return {"artifacts": []}
+
+        original = finder.gh_json
+        finder.gh_json = fake_gh
+        try:
+            run_id = finder.find_archive_run(
+                "o/r", "pareo-round.yml", "slug", "main"
+            )
+        finally:
+            finder.gh_json = original
+        self.assertEqual(run_id, 11)
+        self.assertTrue(any("page=2" in c for c in calls))
+
+
+class FailedShardJobsTests(unittest.TestCase):
+    def test_extracts_failed_matrix_shard_indices(self) -> None:
+        self.assertEqual(shards.shard_index_from_name("shard (0)"), 0)
+        self.assertEqual(shards.shard_index_from_name("shard (shard_index: 12)"), 12)
+        self.assertIsNone(shards.shard_index_from_name("merge"))
+
+        original = shards.list_jobs
+        shards.list_jobs = lambda repo, run_id: [
+            {"name": "build-pareo", "conclusion": "success"},
+            {"name": "shard (0)", "conclusion": "success"},
+            {"name": "shard (1)", "conclusion": "failure"},
+            {"name": "shard (2)", "conclusion": "cancelled"},
+        ]
+        try:
+            self.assertEqual(shards.failed_shards("o/r", 1), [1, 2])
+        finally:
+            shards.list_jobs = original
+
+
+if __name__ == "__main__":
+    unittest.main()

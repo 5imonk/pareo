@@ -145,7 +145,7 @@ pub fn hv_contribution(front: &[Point], point: &Point, ref_point: [f64; 2], eps:
     let hv_all = hypervolume_2d(&pareto_front(front, eps), ref_point);
     let without: Vec<Point> = front
         .iter()
-        .filter(|p| p.param_hash != point.param_hash || p.index != point.index)
+        .filter(|p| p.param_hash != point.param_hash)
         .cloned()
         .collect();
     let hv_wo = hypervolume_2d(&pareto_front(&without, eps), ref_point);
@@ -298,5 +298,25 @@ mod tests {
         let pts = vec![pt(1.0, 0.1, "a", 0), pt(0.1, 1.0, "b", 1)];
         let front = pareto_front(&pts, [0.0, 0.0]);
         assert_eq!(front.len(), 2);
+    }
+
+    #[test]
+    fn hv_contribution_uses_stable_identity_not_slice_index() {
+        let pts = vec![
+            pt(1.0, 0.2, "a", 0),
+            pt(0.8, 0.4, "b", 1),
+            pt(0.2, 1.0, "c", 2),
+        ];
+        let front = pareto_front(&pts, [0.0, 0.0]);
+        let mut probe = front[1].clone();
+        // A standalone point slice always starts at index 0; contribution must still find it.
+        probe.index = 0;
+        let c = hv_contribution(&front, &probe, [-0.05, -0.05], [0.0, 0.0]);
+        assert!(c > 1e-9, "middle front point must contribute, got {c}");
+        let absent = pt(0.5, 0.5, "missing", 99);
+        assert_eq!(
+            hv_contribution(&front, &absent, [-0.05, -0.05], [0.0, 0.0]),
+            0.0
+        );
     }
 }

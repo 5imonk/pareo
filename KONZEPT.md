@@ -745,7 +745,7 @@ Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15
 | Artefakt | Inhalt (min.) | Retention (Richtwert) |
 |----------|----------------|------------------------|
 | `pareo-state-round-<k>` | `global/`, `round-<k>/` inkl. `next_regions.json`, `regions.csv`, Stammbaum | 14–30 Tage |
-| **`pareo-archive-<scenario_slug>`** | `archive.csv` (= `global/archive.csv`), `archive_meta.json` (`space_version`, `dataset_fingerprint`, `last_round_index`, `scenario_slug`) | `retention-days` setzen; **private** bis Policy-Max (oft 90, max. 400); **public max. 90 Tage**. Artifact ist keine Langzeitablage. |
+| **`pareo-archive-<scenario_slug>`** | `archive.csv` (= `global/archive.csv`), `archive_meta.json` (`space_version`, `dataset_fingerprint`, `last_round_index`, `scenario_slug`, `hv_bounds_min`/`hv_bounds_max`) sowie bei `hv_scale=fixed_after_round` die Sidecar-Datei `hv_scale_bounds.json` | `retention-days` setzen; **private** bis Policy-Max (oft 90, max. 400); **public max. 90 Tage**. Artifact ist keine Langzeitablage. Fehlt die Sidecar nach einem Archiv-Fallback, rekonstruiert Merge die festen HV-Bounds aus `archive_meta.json`. |
 
 Jeder erfolgreiche **Merge** aktualisiert **beide** Artefakte. Das Archiv-Artefakt überschreibt den vorherigen Stand **dieses** `scenario_slug` (ein Slot pro Szenario im Repo).
 
