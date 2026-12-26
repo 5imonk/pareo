@@ -239,12 +239,20 @@ jobs:
       - name: Merge
         id: merge
         env:
+          GH_TOKEN: ${{ github.token }}
           SCENARIO: ${{ github.event_name == 'workflow_dispatch' && inputs.scenario || 'mock_smoke.json' }}
           ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
         run: |
           set -euo pipefail
           chmod +x bin/pareo
-          bin/pareo merge-round --scenario "ci/scenarios/${SCENARIO}" --out-dir out --round-index "${ROUND}" --mock-eval
+          round_start_args=()
+          if run_started_at="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .run_started_at 2>/dev/null)"; then
+            round_start_unix_s="$(python3 -c 'import datetime, sys; print(datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp())' "${run_started_at}")"
+            round_start_args+=(--round-start-unix-s "${round_start_unix_s}")
+          else
+            echo "Warnung: run_started_at nicht abrufbar; nutze plan.json-Start" >&2
+          fi
+          bin/pareo merge-round --scenario "ci/scenarios/${SCENARIO}" --out-dir out --round-index "${ROUND}" --mock-eval "${round_start_args[@]}"
           python3 - <<'PY'
           import json, os
           rnd = os.environ["ROUND"]

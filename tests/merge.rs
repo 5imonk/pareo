@@ -1,8 +1,11 @@
 use pareo::config::Scenario;
-use pareo::orchestrator::{merge_round, plan_round, run_shard, validate_space};
+use pareo::orchestrator::{
+    merge_round, merge_round_with_start, plan_round, run_shard, validate_space,
+};
 use pareo::trial::read_trials;
 use std::fs;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn merge_writes_front_delta_and_archive_meta() {
@@ -120,4 +123,53 @@ fn non_mock_run_requires_eval_binary() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("eval.binary fehlt"), "{err}");
+}
+
+#[test]
+fn merge_wall_accounting_uses_supplied_round_and_study_start() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    let tmp = tempfile::tempdir().unwrap();
+    let scenario =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ci/scenarios/mock_smoke.json");
+    let out = tmp.path().join("out");
+
+    let start0 = now - 600.0;
+    plan_round(&scenario, &out, 0, Some(5), false, true).unwrap();
+    run_shard(&scenario, &out, 0, 0, Some(5), true).unwrap();
+    run_shard(&scenario, &out, 0, 1, Some(5), true).unwrap();
+    let meta0 = merge_round_with_start(&scenario, &out, 0, Some(5), true, Some(start0)).unwrap();
+    assert!(
+        meta0.round_wall_s >= 599.0,
+        "round_wall_s={}",
+        meta0.round_wall_s
+    );
+    let archive0: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out.join("global/archive_meta.json")).unwrap())
+            .unwrap();
+    assert!((archive0["wall_start_unix_s"].as_f64().unwrap() - start0).abs() < 1.0);
+    assert!(archive0["wall_s"].as_f64().unwrap() >= 599.0);
+
+    let start1 = now - 5.0;
+    plan_round(&scenario, &out, 1, Some(5), false, true).unwrap();
+    let plan: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out.join("round-1/plan.json")).unwrap()).unwrap();
+    let n_regions = plan["n_regions"].as_u64().unwrap() as u32;
+    for i in 0..n_regions {
+        run_shard(&scenario, &out, 1, i, Some(5), true).unwrap();
+    }
+    let meta1 = merge_round_with_start(&scenario, &out, 1, Some(5), true, Some(start1)).unwrap();
+    assert!(meta1.round_wall_s >= 4.0 && meta1.round_wall_s < 100.0);
+    let archive1: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out.join("global/archive_meta.json")).unwrap())
+            .unwrap();
+    assert!((archive1["wall_start_unix_s"].as_f64().unwrap() - start0).abs() < 1.0);
+    let wall1 = archive1["wall_s"].as_f64().unwrap();
+    assert!(
+        wall1 >= 599.0,
+        "study wall_s must include dispatch gap: {wall1}"
+    );
+    assert!(wall1 > meta1.round_wall_s + 500.0);
 }

@@ -1,6 +1,8 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use pareo::orchestrator::{merge_round, plan_round, run_local, run_shard, validate_space};
+use pareo::orchestrator::{
+    merge_round_with_start, plan_round, run_local, run_shard, validate_space,
+};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -63,6 +65,9 @@ enum Command {
         seed: Option<u64>,
         #[arg(long, default_value_t = false)]
         mock_eval: bool,
+        /// Workflow-/Rundenstart (Unix-Sekunden) für round_wall_s
+        #[arg(long)]
+        round_start_unix_s: Option<f64>,
     },
     /// Lokale Schleife über plan/run/merge
     RunLocal {
@@ -129,8 +134,16 @@ fn main() -> Result<()> {
             round_index,
             seed,
             mock_eval,
+            round_start_unix_s,
         } => {
-            merge_round(&scenario, &out_dir, round_index, seed, mock_eval)?;
+            merge_round_with_start(
+                &scenario,
+                &out_dir,
+                round_index,
+                seed,
+                mock_eval,
+                round_start_unix_s,
+            )?;
         }
         Command::RunLocal {
             scenario,

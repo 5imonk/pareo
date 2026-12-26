@@ -164,13 +164,15 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 - Abschnitte: Identität/Metadaten, Suchraum, Eval-Vertrag und v2-Seeds, Aggregation, Sampler, ε/HV, Timing, Regionen/Score/`fill_regions`, Stopp, CLI/GitHub Actions, Artefakte.
 - `README.md` und `KONZEPT.md` verlinken die Operator-Referenz; `KONZEPT.md` bleibt die Spezifikation.
 
+### P3-3 `round_wall_s` erfasst nur Plan-Start bis Merge-Ende — erledigt
+
+**Dateien:** `.github/workflows/pareo-round.yml`, `.github/workflows/pareo-mock.yml`, `src/main.rs`, `src/orchestrator.rs`, `KONZEPT.md` §8, `PARAMETER.md`
+
+- Workflows übergeben den Workflow-Run-Start (`run_started_at` über die Actions-API) als `--round-start-unix-s` an `merge-round`; damit umfasst `round_wall_s` Build, Prepare/Download und Warten auf Runner.
+- `wall_s` startet einmalig bei Runde 0 (`wall_start_unix_s`, lokal ab `plan-round`) und läuft bis zum aktuellen Merge; Dispatch-Pausen zwischen Runden sind enthalten. Alte Archive ohne Anker akkumulieren weiter wie bisher.
+- Test: künstlich vorgezogene Rundenstart-Timestamps für Runde 0/1 prüfen `round_wall_s`, `wall_start_unix_s` und die kumulierte Study-Wandzeit.
+
 ## Noch offen
-
-### P3-3 `round_wall_s` erfasst nur Plan-Start bis Merge-Ende
-
-**Dateien:** Workflows, `src/orchestrator.rs`
-
-- Build-/Prepare-/Download-Zeit vor dem Plan und Dispatch-Overhead werden bei `wall_budget_s` nicht erfasst. Als Näherung in `KONZEPT.md` §8 beschrieben; eine vollständige GA-Wanduhr wäre eine spätere Erweiterung.
 
 ### P3-8 Multimodaler Stresstest
 

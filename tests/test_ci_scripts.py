@@ -43,6 +43,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(text.count("shard_timeout_minutes=${SHARD_TIMEOUT_MINUTES}"), 2)
         self.assertIn("eval_timing", text)
 
+    def test_merge_jobs_pass_workflow_run_start(self) -> None:
+        for name in ("pareo-round.yml", "pareo-mock.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("/actions/runs/${GITHUB_RUN_ID}", text, name)
+            self.assertIn("--round-start-unix-s", text, name)
+
     def test_run_until_stop_forwards_shard_timeout(self) -> None:
         result = subprocess.run(
             [

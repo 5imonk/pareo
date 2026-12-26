@@ -464,11 +464,19 @@ jobs:
       - name: Merge
         id: merge
         env:
+          GH_TOKEN: ${{ github.token }}
           SCENARIO: ${{ inputs.scenario }}
           ROUND: ${{ inputs.round_index }}
         run: |
           set -euo pipefail
           chmod +x bin/pareo
+          round_start_args=()
+          if run_started_at="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .run_started_at 2>/dev/null)"; then
+            round_start_unix_s="$(python3 -c 'import datetime, sys; print(datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp())' "${run_started_at}")"
+            round_start_args+=(--round-start-unix-s "${round_start_unix_s}")
+          else
+            echo "Warnung: run_started_at nicht abrufbar; nutze plan.json-Start" >&2
+          fi
           data_sha="${{ needs.prepare-data.outputs.data_sha }}"
           python3 scripts/ci_prepare_eval_scenario.py \
             "ci/scenarios/${SCENARIO}" \
@@ -476,7 +484,7 @@ jobs:
             "${GITHUB_WORKSPACE}/eval-toolchain/sdostream-clust-eval" \
             "${GITHUB_WORKSPACE}/data" \
             "${data_sha}"
-          bin/pareo merge-round --scenario /tmp/pareo-scenario.json --out-dir out --round-index "${ROUND}"
+          bin/pareo merge-round --scenario /tmp/pareo-scenario.json --out-dir out --round-index "${ROUND}" "${round_start_args[@]}"
           python3 - <<'PY'
           import json, os
           rnd = os.environ["ROUND"]

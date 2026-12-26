@@ -47,6 +47,9 @@ pub struct ArchiveMeta {
     pub hv_stall_rounds: u32,
     #[serde(default)]
     pub wall_s: f64,
+    /// Unix timestamp at the start of the study's wall-clock accounting.
+    #[serde(default)]
+    pub wall_start_unix_s: f64,
     #[serde(default)]
     pub hv_bounds_min: Option<[f64; 2]>,
     #[serde(default)]
@@ -802,6 +805,19 @@ pub fn merge_round(
     seed: Option<u64>,
     mock: bool,
 ) -> Result<MergeMeta> {
+    merge_round_with_start(scenario_path, out_dir, round_index, seed, mock, None)
+}
+
+/// Merge round `round_index`. `round_start_unix_s` is the workflow-run start in
+/// GitHub Actions; local callers use plan-round's start timestamp.
+pub fn merge_round_with_start(
+    scenario_path: &Path,
+    out_dir: &Path,
+    round_index: u32,
+    seed: Option<u64>,
+    mock: bool,
+    round_start_unix_s: Option<f64>,
+) -> Result<MergeMeta> {
     let started = Instant::now();
     let mut scenario = Scenario::load(scenario_path)?;
     if let Some(s) = seed {
@@ -1134,14 +1150,27 @@ pub fn merge_round(
     )?;
 
     let compute_s: f64 = archive_after.iter().map(|t| t.elapsed_s.max(0.0)).sum();
-    // Approximation: starts at plan-round and ends at merge. Build/prepare/download
-    // time before plan-round and dispatch overhead are intentionally not included.
-    let round_wall_s = if plan.started_at_unix_s > 0.0 {
-        (now_unix_s() - plan.started_at_unix_s).max(0.0)
+    let now = now_unix_s();
+    let process_start = now - started.elapsed().as_secs_f64();
+    let round_start = round_start_unix_s
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| (plan.started_at_unix_s > 0.0).then_some(plan.started_at_unix_s))
+        .unwrap_or(process_start);
+    let round_wall_s = (now - round_start).max(0.0);
+    let prev_wall = prev_meta.as_ref().map(|m| m.wall_s).unwrap_or(0.0);
+    let prev_wall_start = prev_meta
+        .as_ref()
+        .map(|m| m.wall_start_unix_s)
+        .unwrap_or(0.0);
+    let wall_start_unix_s = if prev_meta.is_none() || round_index == 0 {
+        round_start
+    } else if prev_wall_start > 0.0 {
+        prev_wall_start
     } else {
-        started.elapsed().as_secs_f64()
+        // Legacy archives without an anchor: continue from the stored wall_s.
+        (now - (prev_wall + round_wall_s)).max(0.0)
     };
-    let wall_s = prev_meta.as_ref().map(|m| m.wall_s).unwrap_or(0.0) + round_wall_s;
+    let wall_s = ((now - wall_start_unix_s).max(0.0)).max(prev_wall + round_wall_s);
     let stop = evaluate_stop(
         &scenario.stop,
         &StopInput {
@@ -1196,6 +1225,7 @@ pub fn merge_round(
         hv_prev: Some(hv),
         hv_stall_rounds: stall,
         wall_s,
+        wall_start_unix_s,
         hv_bounds_min: Some(world.min),
         hv_bounds_max: Some(world.max),
     };
@@ -1708,6 +1738,7 @@ mod tests {
             hv_prev: Some(0.5),
             hv_stall_rounds: 0,
             wall_s: 1.0,
+            wall_start_unix_s: 0.0,
             hv_bounds_min: Some([-2.0, -3.0]),
             hv_bounds_max: Some([4.0, 5.0]),
         };
