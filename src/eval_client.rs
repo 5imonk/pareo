@@ -412,6 +412,14 @@ fn substitute(
     out
 }
 
+/// Parse one legacy (`source=eval`) Eval CSV.
+///
+/// Classification (P3-6):
+/// - `EvalError`: invocation/process/file/CSV-format failure (CSV missing,
+///   cannot be opened, header/record syntax or I/O error).
+/// - `InvalidMetric`: Eval exited 0 and the CSV is readable, but the declared
+///   metric contract is not met (missing objective column, wrong row count
+///   for `repeat_rows`, non-numeric/NaN/Inf values, aggregation error).
 pub fn parse_eval_csv(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> Result<EvalOutcome> {
     let csv_path = work_dir.join(&scenario.eval.csv);
     if !csv_path.exists() {
@@ -420,8 +428,24 @@ pub fn parse_eval_csv(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> R
             elapsed_s,
         });
     }
-    let mut rdr = csv::Reader::from_path(&csv_path)?;
-    let headers = rdr.headers()?.clone();
+    let mut rdr = match csv::Reader::from_path(&csv_path) {
+        Ok(r) => r,
+        Err(e) => {
+            return Ok(EvalOutcome::EvalError {
+                reason: format!("CSV öffnen: {e}"),
+                elapsed_s,
+            })
+        }
+    };
+    let headers = match rdr.headers() {
+        Ok(h) => h.clone(),
+        Err(e) => {
+            return Ok(EvalOutcome::EvalError {
+                reason: format!("CSV-Header: {e}"),
+                elapsed_s,
+            })
+        }
+    };
     let col = |name: &str| headers.iter().position(|h| h == name);
     let i0 = match col(&scenario.objectives[0].name) {
         Some(i) => i,
@@ -443,7 +467,15 @@ pub fn parse_eval_csv(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> R
     };
     let mut rows = Vec::new();
     for rec in rdr.records() {
-        let rec = rec?;
+        let rec = match rec {
+            Ok(r) => r,
+            Err(e) => {
+                return Ok(EvalOutcome::EvalError {
+                    reason: format!("CSV-Zeile: {e}"),
+                    elapsed_s,
+                })
+            }
+        };
         let p0 = rec.get(i0).unwrap_or("").parse::<f64>().unwrap_or(f64::NAN);
         let p1 = rec.get(i1).unwrap_or("").parse::<f64>().unwrap_or(f64::NAN);
         rows.push(vec![p0, p1]);
@@ -456,16 +488,22 @@ pub fn parse_eval_csv(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> R
     }
     match scenario.eval.repeat_rows {
         Some(RepeatRows::Aggregated) if rows.len() != 1 => {
-            return Ok(EvalOutcome::EvalError {
-                reason: format!("repeat_rows=aggregated, aber {} Zeilen", rows.len()),
+            return Ok(EvalOutcome::InvalidMetric {
+                reason: format!(
+                    "repeat_rows=aggregated erwartet genau eine Datenzeile, gefunden {}",
+                    rows.len()
+                ),
                 elapsed_s,
             });
         }
         Some(RepeatRows::PerSeed)
             if rows.len() == 1 && scenario.eval.n_repeats.unwrap_or(1) > 1 =>
         {
-            return Ok(EvalOutcome::EvalError {
-                reason: "repeat_rows=per_seed, aber nur eine Zeile".into(),
+            return Ok(EvalOutcome::InvalidMetric {
+                reason: format!(
+                    "repeat_rows=per_seed erwartet {} Zeilen, gefunden 1",
+                    scenario.eval.n_repeats.unwrap_or(1)
+                ),
                 elapsed_s,
             });
         }
@@ -490,6 +528,10 @@ pub fn parse_eval_csv(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> R
 }
 
 /// Parse the single row produced by one seed subprocess (`source=pareo`).
+///
+/// Uses the same classification as `parse_eval_csv`: CSV I/O/syntax errors are
+/// `EvalError`, metric-content errors (missing column, row-count mismatch,
+/// NaN/Inf) are `InvalidMetric`.
 pub fn parse_seed_row(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> SeedOutcome {
     let csv_path = work_dir.join(&scenario.eval.csv);
     if !csv_path.exists() {
@@ -551,7 +593,7 @@ pub fn parse_seed_row(scenario: &Scenario, work_dir: &Path, elapsed_s: f64) -> S
         rows.push(vec![p0, p1]);
     }
     if rows.len() != 1 {
-        return SeedOutcome::EvalError {
+        return SeedOutcome::InvalidMetric {
             reason: format!(
                 "repeat_rows=per_seed: pro Seed genau eine Datenzeile erwartet, gefunden {}",
                 rows.len()

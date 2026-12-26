@@ -1,6 +1,7 @@
 use pareo::config::Scenario;
 use pareo::eval_client::{
-    parse_eval_csv, run_seeded_group, EvalBackend, EvalOutcome, SeedOutcome, SubprocessEval,
+    parse_eval_csv, parse_seed_row, run_seeded_group, EvalBackend, EvalOutcome, SeedOutcome,
+    SubprocessEval,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -167,12 +168,60 @@ fn subprocess_timeout_and_exit_and_nan() {
 }
 
 #[test]
-fn aggregated_row_mismatch_is_eval_error() {
+fn aggregated_row_mismatch_is_invalid_metric() {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("summary.csv"), "f1,f2\n0.1,0.2\n0.3,0.4\n").unwrap();
     let scenario = scenario_with_binary(Path::new("unused"));
     match parse_eval_csv(&scenario, tmp.path(), 0.1).unwrap() {
-        EvalOutcome::EvalError { reason, .. } => assert!(reason.contains("aggregated")),
+        EvalOutcome::InvalidMetric { reason, .. } => {
+            assert!(reason.contains("aggregated"), "{reason}");
+            assert!(reason.contains('2'), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn csv_syntax_error_is_eval_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("summary.csv"), "f1,f2\n0.1\n").unwrap();
+    let scenario = scenario_with_binary(Path::new("unused"));
+    match parse_eval_csv(&scenario, tmp.path(), 0.1).unwrap() {
+        EvalOutcome::EvalError { reason, .. } => assert!(reason.contains("CSV-Zeile"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn missing_column_and_empty_csv_are_invalid_metric() {
+    let tmp = tempfile::tempdir().unwrap();
+    let scenario = scenario_with_binary(Path::new("unused"));
+    fs::write(tmp.path().join("summary.csv"), "f1,other\n0.1,0.2\n").unwrap();
+    match parse_eval_csv(&scenario, tmp.path(), 0.1).unwrap() {
+        EvalOutcome::InvalidMetric { reason, .. } => assert!(reason.contains("f2"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    fs::write(tmp.path().join("summary.csv"), "f1,f2\n").unwrap();
+    match parse_eval_csv(&scenario, tmp.path(), 0.1).unwrap() {
+        EvalOutcome::InvalidMetric { reason, .. } => {
+            assert!(reason.contains("ohne Datenzeilen"), "{reason}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn per_seed_row_mismatch_is_invalid_metric() {
+    let tmp = tempfile::tempdir().unwrap();
+    let scenario = pareo_scenario_with_binary(Path::new("unused"), 2, 0);
+    let work = tmp.path().join("seed-two-rows");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("summary.csv"), "f1,f2\n1,2\n3,4\n").unwrap();
+    match parse_seed_row(&scenario, &work, 0.1) {
+        SeedOutcome::InvalidMetric { reason, .. } => {
+            assert!(reason.contains("per_seed"), "{reason}");
+            assert!(reason.contains('2'), "{reason}");
+        }
         other => panic!("{other:?}"),
     }
 }

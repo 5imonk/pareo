@@ -136,6 +136,14 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 
 - Push-/PR-Pfadfilter enthalten jetzt `.github/workflows/pareo-round.yml`; Test in `tests/test_ci_scripts.py`.
 
+### P3-6 Gemischte CSV-Fehlerklassifikation — erledigt
+
+**Dateien:** `src/eval_client.rs`, `KONZEPT.md` §5.3/§9/§14.6/§16.3/§16.4, `tests/eval_subprocess.rs`
+
+- Einheitliche Regel: `eval_error` sind Prozess-/Datei-/CSV-Syntaxfehler (Spawn, Exit ≠ 0, CSV fehlt/unlesbar, Reader-/Header-/Datensatzfehler). `invalid_metric` ist eine lesbare CSV nach Exit 0 mit verletztem Metrikvertrag (Zielspalte fehlt, leere CSV, Zeilenanzahl passt nicht zu `repeat_rows`, NaN/Inf, Aggregationsfehler).
+- Zeilenmismatch (Legacy `aggregated`/`per_seed` und v2 `per_seed`) liefert jetzt durchgängig `invalid_metric`; Reader-Fehler in `parse_eval_csv` werden explizit als `EvalError`-Outcome gemeldet statt über `?` zu propagieren.
+- Tests: Zeilenmismatch, CSV-Syntaxfehler, fehlende Spalte, leere CSV und v2-Zeilenmismatch.
+
 ### P2-9 Deklarierter Suchraum nicht vollständig erreichbar — erledigt
 
 **Dateien:** `src/space.rs`, `src/config.rs`, `KONZEPT.md` §4.3, `ci/scenarios/rialto.json`, `ci/scenarios/dashboard_v030_smoke.json`
@@ -155,10 +163,6 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 **Dateien:** Workflows, `src/orchestrator.rs`
 
 - Build-/Prepare-/Download-Zeit vor dem Plan und Dispatch-Overhead werden bei `wall_budget_s` nicht erfasst. Als Näherung in `KONZEPT.md` §8 beschrieben; eine vollständige GA-Wanduhr wäre eine spätere Erweiterung.
-
-### P3-6 Gemischte CSV-Fehlerklassifikation
-
-- `csv::Reader`-Fehler werden als `EvalError` propagiert, Spalten-/Werteprobleme als `InvalidMetric`, Zeilenmismatch als `EvalError`. Bei Bedarf vereinheitlichen und dokumentieren.
 
 ### P3-8 Multimodaler Stresstest
 
