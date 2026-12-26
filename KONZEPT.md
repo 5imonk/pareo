@@ -6,6 +6,8 @@
 
 ---
 
+Operator-Referenz für jedes Szenariofeld mit Default, Wirkung und Wechselwirkungen sowie CLI-/GA-Inputs und Artefakte: [`PARAMETER.md`](PARAMETER.md).
+
 ## 0. Prinzipien
 
 1. **Zwei Ziele (v1):** Genau zwei KPIs, Namen und `min`/`max` kommen von außen (CLI, Szenario, Dashboard). Der Rust-Kern kennt **keine** domänenspezifischen Metriken (weder `target_sampling_rate` noch `h_ami`).

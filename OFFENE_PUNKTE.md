@@ -156,6 +156,14 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 - Szenarien mit `log_int` wurden auf `space_version: "2"` angehoben; bestehende Archive mit Version 1 werden dadurch als anderer Suchraum behandelt.
 - Tests: vollständige Erreichbarkeit/Roundtrips für `log_int` (Basis 2 und 10), `range`+`step` inkl. nicht ausgerichtetem `hi`, `log_list`-Countmenge und Grid-Warnungen in `validate_scenario`.
 
+### P3-9 Parameterdoku neben `README.md` — erledigt
+
+**Dateien:** `PARAMETER.md`, `README.md`, `KONZEPT.md`, `src/config.rs`
+
+- `PARAMETER.md` dokumentiert jedes Szenariofeld mit Default (aus `src/config.rs`), Wirkung und Wechselwirkungen sowie CLI-/GA-Inputs, Wrapper und Artefaktdateien.
+- Abschnitte: Identität/Metadaten, Suchraum, Eval-Vertrag und v2-Seeds, Aggregation, Sampler, ε/HV, Timing, Regionen/Score/`fill_regions`, Stopp, CLI/GitHub Actions, Artefakte.
+- `README.md` und `KONZEPT.md` verlinken die Operator-Referenz; `KONZEPT.md` bleibt die Spezifikation.
+
 ## Noch offen
 
 ### P3-3 `round_wall_s` erfasst nur Plan-Start bis Merge-Ende
@@ -172,14 +180,6 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 - **Soll:** Ein zweites, billiges 2-Ziel-Mock mit mehreren Parametern und mehreren lokalen Pareto-Fronten. Nur ein Becken ist global gut; mindestens ein attraktives Becken ist dominiert; ein klar schlechtes Gebiet soll früh verlassen werden.
 - **Messgrößen:** Abdeckung in Runde 0 über den ganzen Raum; Anteil Trials in bekannten guten vs. schlechten Boxen über die Runden; ob alle guten Becken in der Front auftauchen; Vergleich gegen globales Sobol/LHS bei gleichem Budget; Ablation `w_hv=0` und `explore_fraction`.
 - **Lauf:** lokal mit Mock oder Mini-Eval-CLI, ohne SDOstream. ZDT4 oder ein eigenes Mock mit mehreren Gauß-Becken reichen.
-
-### P3-9 Parameterdoku neben `README.md`
-
-**Dateien:** `README.md`, `KONZEPT.md`, `src/config.rs`
-
-- `README.md` fasst das Szenario knapp; `KONZEPT.md` bleibt die Spezifikation.
-- Offen: `PARAMETER.md` als Operator-Doku jedes Szenariofelds mit Default, Wirkung und Wechselwirkung. Defaults aus `src/config.rs`.
-- Abschnitte: Identität, Suchraum, Eval-Vertrag und v2-Seeds, Aggregation, Sampler, ε/HV, Timing, Regionen/Score/`fill_regions`, Stopp, CLI/GA-Inputs, Artefakt-Dateien.
 
 ## Offene Themen außerhalb dieses Repos / zurückgestellt
 
