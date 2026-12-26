@@ -12,7 +12,7 @@ use crate::region::{
 };
 use crate::region_geom::{continuous_indices, embed_continuous, fps, lhs, sample_in_box};
 use crate::rng::{plan_seed, rng_from_seed, shard_seed, trial_seed};
-use crate::sampler::{batch_in_box, Nsga2State, SamplerAlgorithm, SamplerRequest};
+use crate::sampler::{batch_in_box, sobol, Nsga2State, SamplerAlgorithm, SamplerRequest};
 use crate::space::{
     decode_unit, n_continuous_dims, n_search_dims, param_hash, sample_unit, validate_params,
 };
@@ -1472,18 +1472,47 @@ pub fn run_local(
     Ok(())
 }
 
-/// Global LHS baseline used by G20.
+/// Global LHS baseline used by G20 and stress tests.
 pub fn run_global_lhs(
     scenario: &Scenario,
     budget: u32,
     seed: u64,
     mock: bool,
 ) -> Result<Vec<Trial>> {
+    run_global_sampler(scenario, budget, seed, mock, SamplerRequest::Lhs)
+}
+
+/// Global Sobol baseline at equal budget.
+pub fn run_global_sobol(
+    scenario: &Scenario,
+    budget: u32,
+    seed: u64,
+    mock: bool,
+) -> Result<Vec<Trial>> {
+    run_global_sampler(scenario, budget, seed, mock, SamplerRequest::Sobol)
+}
+
+fn run_global_sampler(
+    scenario: &Scenario,
+    budget: u32,
+    seed: u64,
+    mock: bool,
+    sampler: SamplerRequest,
+) -> Result<Vec<Trial>> {
     let mock = mock_requested(mock);
     let eval = backend(scenario, mock);
     let n_search = n_search_dims(&scenario.space.specs);
-    let mut rng = rng_from_seed(seed);
-    let units = lhs(budget as usize, n_search, &mut rng);
+    let units = match sampler {
+        SamplerRequest::Lhs => {
+            let mut rng = rng_from_seed(seed);
+            lhs(budget as usize, n_search, &mut rng)
+        }
+        SamplerRequest::Sobol => sobol(budget as usize, n_search, seed),
+        other => bail!(
+            "global baseline only supports lhs/sobol, got {}",
+            other.as_str()
+        ),
+    };
     let fp = scenario.dataset_fingerprint(mock);
     let identity = scenario.eval_identity();
     let timeout = Duration::from_secs_f64(
@@ -1494,7 +1523,12 @@ pub fn run_global_lhs(
             .unwrap_or(30.0),
     );
     let mut trials = Vec::new();
-    let tmp = std::env::temp_dir().join(format!("pareo-g20-{seed}-{}", Uuid::new_v4()));
+    let run_id = match sampler {
+        SamplerRequest::Lhs => format!("g20-{seed}"),
+        SamplerRequest::Sobol => format!("global-sobol-{seed}"),
+        _ => unreachable!(),
+    };
+    let tmp = std::env::temp_dir().join(format!("pareo-global-{seed}-{}", Uuid::new_v4()));
     fs::create_dir_all(&tmp)?;
     let result = (|| -> Result<Vec<Trial>> {
         for (i, unit) in units.into_iter().enumerate() {
@@ -1527,7 +1561,7 @@ pub fn run_global_lhs(
                 ),
             };
             trials.push(Trial {
-                run_id: format!("g20-{seed}"),
+                run_id: run_id.clone(),
                 round_index: 0,
                 region_id: "global".into(),
                 lineage_id: "global".into(),

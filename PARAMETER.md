@@ -24,7 +24,7 @@ Unbekannte JSON-Felder ignoriert Serde. Insbesondere die früheren Felder `eval.
 | `content_sha256` | `null` | Fallback für den linken Teil. Sind `data_repo_sha` **und** `content_sha256` leer und ist `rel_path` lokal auflösbar, berechnet `Scenario::load` automatisch den SHA-256 der Datei. Ohne Mock muss `validate-space` mindestens einen SHA/Fingerprint haben. |
 | `dataset_id` | `null` | Optionaler Suffix im Fingerprint, z. B. für mehrere Varianten desselben Pfads. |
 
-`dataset_fingerprint` ist ohne Mock `{data_repo_sha \| content_sha256}:{normalized_rel_path}[:{dataset_id}]`, im Mock `mock:{scenario_slug}[:{dataset_id}]`. Er geht in `param_hash` und jede Trial-Zeile ein. Ein Wechsel von `space_version`, `dataset_fingerprint`, `eval_identity` oder `scenario_slug` bei bestehendem Archiv bricht ab (Archiv-Identitätsprüfung in Plan/Merge).
+`dataset_fingerprint` ist ohne Mock `{data_repo_sha \| content_sha256}:{normalized_rel_path}[:{dataset_id}]`, im Mock `mock:{scenario_slug}[:{dataset_id}]` für Default-ZDT1 und `mock:{scenario_slug}:multimodal[:{dataset_id}]` bei `eval.mock_model=multimodal`. Er geht in `param_hash` und jede Trial-Zeile ein. Ein Wechsel von `space_version`, `dataset_fingerprint`, `eval_identity` oder `scenario_slug` bei bestehendem Archiv bricht ab (Archiv-Identitätsprüfung in Plan/Merge).
 
 ## 2. Suchraum
 
@@ -64,6 +64,7 @@ Nur kontinuierliche `search`-Dims (`range`, `log_range`, `log_int`, `log_list`) 
 | Feld | Default | Wirkung / Wechselwirkung |
 |------|---------|--------------------------|
 | `binary` | `null` | Eval-Binary. Ohne Mock (`--mock-eval`/`MOCK_EVAL=1`) in `validate-space`/`run-shard` Pflicht; kein Default-Binary. Relative Pfade sind riskant, weil das Eval mit Arbeitsverzeichnis im Trial-/Seed-Ordner läuft; absolute Pfade empfohlen. Der Referenz-Workflow setzt es auf das gebaute Toolchain-Binary. |
+| `mock_model` | `zdt1` | Nur im Mock: `zdt1` (invertiertes ZDT1-Segment, G20) oder `multimodal` (vier Becken, P3-8). `multimodal` erwartet mindestens drei `search`-Parameter; sonst warnt `validate-space`. Ohne Mock ohne Wirkung. |
 | `args` | `[]` | Explizite Argumente vor den automatisch angehängten Parameter-Flags. Platzhalter: `{out_dir}` (Arbeitsverzeichnis des Subprozesses; bei v2 der **Seed-Ordner**), `{<param>}` (aufgelöster Wert jedes deklarierten `space.specs`-Params), `{seed}` (nur v2, numerischer Seed). Unbekannte, leere oder unbalancierte Platzhalter sind Validierungsfehler. Danach hängt Pareo alle Params als `--<name-mit-bindestrichen> <wert>` an, sofern `"args"` nicht schon `--<flag>` oder `--<flag>=…` enthält. |
 | `csv` | `"summary.csv"` | CSV-Dateiname relativ zum Arbeitsverzeichnis des Subprozesses (Legacy: `trial-<t>/`; v2: `seed-<s>/`). |
 | `csv_columns` | `null` | Optionale Deklaration der erwarteten Spalten. Fehlt sie, warnt `validate-space`; ist sie gesetzt, müssen beide Objective-Namen enthalten sein (sonst Fehler). Der Parser sucht die Objective-Spalten im CSV-Header und klassifiziert fehlende Spalten als `invalid_metric`. |

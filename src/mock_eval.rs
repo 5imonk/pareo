@@ -1,4 +1,4 @@
-use crate::config::Scenario;
+use crate::config::{MockModel, Scenario};
 use crate::eval_client::{run_seeded_group, EvalBackend, EvalOutcome, SeedOutcome};
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,7 +21,7 @@ impl MockEvalBackend {
     }
 }
 
-pub fn zdt1_inverted(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+fn search_units(params: &BTreeMap<String, String>, scenario: &Scenario) -> Vec<f64> {
     let mut xs = Vec::new();
     for spec in &scenario.space.specs {
         if spec.role != crate::config::Role::Search {
@@ -45,6 +45,11 @@ pub fn zdt1_inverted(params: &BTreeMap<String, String>, scenario: &Scenario) -> 
     if xs.is_empty() {
         xs.push(0.5);
     }
+    xs
+}
+
+pub fn zdt1_inverted(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+    let xs = search_units(params, scenario);
     let f1 = xs[0];
     let rest = if xs.len() > 1 { &xs[1..] } else { &[][..] };
     let mean = if rest.is_empty() {
@@ -57,14 +62,50 @@ pub fn zdt1_inverted(params: &BTreeMap<String, String>, scenario: &Scenario) -> 
     [f1, f2]
 }
 
-/// v2 mock value: seed 0 is exact ZDT1; other seeds get a deterministic shift so
-/// aggregation operators are distinguishable in tests. No unseeded randomness.
+/// Cheap multimodal 2-objective landscape on three search variables `x0..x2`
+/// in unit coordinates. `(x1, x2)` selects one of four quadrant basins;
+/// `x0` is the shared trade-off axis. The global-good basin `(0.25, 0.25)` has
+/// no offset, the attractive trap `(0.75, 0.75)` has a small offset
+/// `(0.04, 0.04)` and is strictly dominated by the good basin, and the two
+/// remaining quadrants are clearly bad. Within every basin the same quadratic
+/// distance penalty applies, so moving toward its center lowers both objectives.
+/// Missing `x1`/`x2` default to the basin boundary `0.5`.
+pub fn multimodal(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+    let xs = search_units(params, scenario);
+    let x0 = xs.first().copied().unwrap_or(0.5);
+    let x1 = xs.get(1).copied().unwrap_or(0.5);
+    let x2 = xs.get(2).copied().unwrap_or(0.5);
+    let (c1, c2, off1, off2) = if x1 < 0.5 && x2 < 0.5 {
+        (0.25, 0.25, 0.0, 0.0)
+    } else if x1 >= 0.5 && x2 >= 0.5 {
+        (0.75, 0.75, 0.04, 0.04)
+    } else if x1 < 0.5 {
+        (0.25, 0.75, 0.30, 0.22)
+    } else {
+        (0.75, 0.25, 0.22, 0.32)
+    };
+    const W: f64 = 10.0;
+    let d2 = (x1 - c1) * (x1 - c1) + (x2 - c2) * (x2 - c2);
+    let penalty = W * d2;
+    [x0 + off1 + penalty, 1.0 - x0 + off2 + penalty]
+}
+
+pub fn mock_values(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+    match scenario.eval.mock_model {
+        MockModel::Zdt1 => zdt1_inverted(params, scenario),
+        MockModel::Multimodal => multimodal(params, scenario),
+    }
+}
+
+/// v2 mock value: seed 0 is the exact model value; other seeds get a
+/// deterministic shift so aggregation operators are distinguishable in tests.
+/// No unseeded randomness.
 pub fn seeded_mock_values(
     params: &BTreeMap<String, String>,
     scenario: &Scenario,
     seed: u64,
 ) -> [f64; 2] {
-    let mut obj = zdt1_inverted(params, scenario);
+    let mut obj = mock_values(params, scenario);
     if seed != 0 {
         let h = crate::rng::hash_u64(&["pareo-mock-seed", &seed.to_string()]);
         let delta = 0.001 + ((h % 1000) as f64 / 1000.0) * 0.02;
@@ -107,7 +148,7 @@ impl EvalBackend for MockEvalBackend {
             );
         }
         let start = Instant::now();
-        let obj = zdt1_inverted(params, &self.scenario);
+        let obj = mock_values(params, &self.scenario);
         if self.write_csv {
             let _ = fs::create_dir_all(work_dir);
             let path = work_dir.join(&self.scenario.eval.csv);
@@ -225,5 +266,42 @@ mod tests {
         for seed in 0..3 {
             assert!(dir.join(format!("seed-{seed}/summary.csv")).exists());
         }
+    }
+
+    #[test]
+    fn multimodal_basins_have_expected_offsets_and_domination() {
+        let mut s = scenario();
+        s.eval.mock_model = crate::config::MockModel::Multimodal;
+        s.space.specs.push(
+            serde_json::from_value(serde_json::json!({
+                "name": "x2",
+                "role": "search",
+                "mode": "range",
+                "lo": 0.0,
+                "hi": 1.0
+            }))
+            .unwrap(),
+        );
+        let p = |x0: &str, x1: &str, x2: &str| -> BTreeMap<String, String> {
+            BTreeMap::from([
+                ("x0".into(), x0.into()),
+                ("x1".into(), x1.into()),
+                ("x2".into(), x2.into()),
+            ])
+        };
+        let good = multimodal(&p("0.4", "0.25", "0.25"), &s);
+        assert!((good[0] - 0.4).abs() < 1e-12);
+        assert!((good[1] - 0.6).abs() < 1e-12);
+        let trap = multimodal(&p("0.4", "0.75", "0.75"), &s);
+        assert!(good[0] < trap[0] && good[1] < trap[1]);
+        let bad_a = multimodal(&p("0.4", "0.25", "0.75"), &s);
+        let bad_b = multimodal(&p("0.4", "0.75", "0.25"), &s);
+        assert!(trap[0] < bad_a[0] && trap[1] < bad_a[1]);
+        assert!(trap[0] < bad_b[0] && trap[1] < bad_b[1]);
+        let away = multimodal(&p("0.4", "0.35", "0.35"), &s);
+        assert!(good[0] < away[0] && good[1] < away[1]);
+        assert_eq!(mock_values(&p("0.4", "0.25", "0.25"), &s), good);
+        let seed1 = seeded_mock_values(&p("0.4", "0.25", "0.25"), &s, 1);
+        assert_ne!(seed1, good);
     }
 }

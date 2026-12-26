@@ -9,7 +9,7 @@ Prioritäten:
 - **P3:** kleinere Robustheits- oder Komfortpunkte
 - **Offen (extern):** Themen außerhalb dieses Repos oder bewusst zurückgestellte Ausbaustufen
 
-Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und mit Regressionstests abgedeckt. Unten stehen die erledigten Punkte kurz als Nachweis und danach die noch offenen Themen.
+Stand: P1, P2 und P3 aus dem Review sind im Code umgesetzt und mit Regressionstests abgedeckt. Unten stehen die erledigten Punkte kurz als Nachweis und danach die noch offenen Themen außerhalb dieses Repos.
 
 ## Erledigt aus dem Review
 
@@ -172,16 +172,14 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 - `wall_s` startet einmalig bei Runde 0 (`wall_start_unix_s`, lokal ab `plan-round`) und läuft bis zum aktuellen Merge; Dispatch-Pausen zwischen Runden sind enthalten. Alte Archive ohne Anker akkumulieren weiter wie bisher.
 - Test: künstlich vorgezogene Rundenstart-Timestamps für Runde 0/1 prüfen `round_wall_s`, `wall_start_unix_s` und die kumulierte Study-Wandzeit.
 
-## Noch offen
+### P3-8 Multimodaler Stresstest — erledigt
 
-### P3-8 Multimodaler Stresstest
+**Dateien:** `src/mock_eval.rs`, `src/config.rs`, `src/orchestrator.rs`, `ci/scenarios/p38_multimodal_mock.json`, `tests/p38.rs`, `trials/P38.md`, `trials/p38_multimodal.json`, `KONZEPT.md` §14.7
 
-**Dateien:** `src/mock_eval.rs`, `ci/scenarios/g20_mock.json`, `trials/G20.md`, `KONZEPT.md` §14.7
-
-- **Ist:** G20 prüft HV gegen globales LHS auf dem invertierten ZDT1-Segment. Die Fläche ist analytisch und billig, aber im Wesentlichen unimodal: übrige Dimensionen erhöhen nur `g`.
-- **Soll:** Ein zweites, billiges 2-Ziel-Mock mit mehreren Parametern und mehreren lokalen Pareto-Fronten. Nur ein Becken ist global gut; mindestens ein attraktives Becken ist dominiert; ein klar schlechtes Gebiet soll früh verlassen werden.
-- **Messgrößen:** Abdeckung in Runde 0 über den ganzen Raum; Anteil Trials in bekannten guten vs. schlechten Boxen über die Runden; ob alle guten Becken in der Front auftauchen; Vergleich gegen globales Sobol/LHS bei gleichem Budget; Ablation `w_hv=0` und `explore_fraction`.
-- **Lauf:** lokal mit Mock oder Mini-Eval-CLI, ohne SDOstream. ZDT4 oder ein eigenes Mock mit mehreren Gauß-Becken reichen.
+- Zweites billiges 2-Ziel-Mock `eval.mock_model=multimodal` mit drei Parametern und vier Quadranten-Becken: ein global gutes Becken, eine attraktive dominierte Falle, zwei klar schlechte Gebiete.
+- `tests/p38.rs` misst Runde-0-Abdeckung, Trial-Anteile in guten vs. schlechten Boxen, Front-Treffer des guten Beckens, Median-HV gegen globales LHS/Sobol sowie Ablationen `w_hv=0` und `explore_fraction`.
+- Bestehen: gutes Becken auf jedem Seed auf der Front; Runde 0 deckt den Raum; schlechte Boxen werden nach Runde 0 verlassen; `w_hv=0` ist nicht klar besser. HV gegen globales Sampling ist eine Messgröße, kein zweites G20-Gate.
+- Lauf lokal mit Mock, ohne SDOstream. Protokoll: `trials/P38.md`.
 
 ## Offene Themen außerhalb dieses Repos / zurückgestellt
 

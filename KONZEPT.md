@@ -853,7 +853,7 @@ Bericht, Ziel in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stop
 | `region` | Δ-HV (G3), `next_regions` (G2), Overlap, UCB, `HV_contrib_2d′` |
 | `merge` | Archiv: Dominanz + Tie-Break (G11); kumulative Front |
 | `stop` | jede Policy isoliert |
-| `mock_eval` | KPIs als Funktion der Params |
+| `mock_eval` | KPIs als Funktion der Params; Default ZDT1, optional `eval.mock_model=multimodal` (P3-8) |
 
 ### 12.2 CI
 
@@ -1018,6 +1018,16 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 5. Ergebnis nach `trials/` oder CI-Log. Optional zusätzlich NSGA-II/SMS-EMOA-Äquivalent; **kein** Benchmark gegen Optuna/Ax in v1.
 6. Latency-Mocks `fast|slow` und optionaler Eval-Rauchtest (Artefakt-Vollständigkeit) bleiben ergänzend.
 
+#### Multimodaler Stresstest (P3-8)
+
+G20 bleibt das unimodale Produktions-Gate. P3-8 ergänzt eine zweite, billige 2-Ziel-Fläche mit mehreren lokalen Fronten (`eval.mock_model=multimodal`, Szenario `ci/scenarios/p38_multimodal_mock.json`, Protokoll `trials/P38.md`):
+
+1. Drei Suchparameter; `(x1, x2)` wählt eines von vier Becken, `x0` ist die Trade-off-Achse.
+2. Nur ein Becken ist global gut; ein attraktives Becken ist strikt dominiert; zwei Gebiete sind klar schlecht.
+3. Fünf feste Seeds, gleiches Budget wie G20. Gemessen werden Runde-0-Abdeckung, Trial-Anteile in guten vs. schlechten Boxen, Front-Treffer des guten Beckens, Median-HV gegen globales LHS/Sobol sowie Ablationen `w_hv=0` und `explore_fraction`.
+4. **Bestehen:** das gute Becken liegt auf jedem Seed auf der Front; Runde 0 deckt den Raum; nach Runde 0 sinkt der Anteil in den schlechten Boxen; `w_hv=0` ist nicht klar besser. Der HV-Vergleich gegen globales Sampling ist eine Messgröße, kein zweites Produktions-Gate.
+5. Ergebnis nach `trials/p38_multimodal.json`. Default-Mock bleibt ZDT1; `mock_model` wirkt nur mit `--mock-eval` / `MOCK_EVAL=1`.
+
 #### v1.1 / v2 Prioritäten (G18–G20, G13)
 
 | Prio | Gap | Richtung |
@@ -1101,7 +1111,7 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 |----------|-------------|
 | GA / lokal mit Git-Data-Repo | Commit-SHA des ausgecheckten Data-Refs (`data_ref`) |
 | Lokal ohne Git | SHA-256 über die konkret gelesene Datei bzw. den Cut |
-| Mock (`MOCK_EVAL=1`) | `mock:{scenario_slug}` oder Hash der Mock-Parameter |
+| Mock (`MOCK_EVAL=1`) | `mock:{scenario_slug}` (Default-ZDT1) bzw. `mock:{scenario_slug}:{mock_model}` bei `eval.mock_model=multimodal`, optional `:{dataset_id}` |
 
 - Optional `dataset_id` aus dem Szenario hängt hinten an. Der relative Pfad bleibt im String, ist allein aber **nicht** ausreichend.
 - Fließt in **`param_hash`** und jede `trials.csv`-Zeile.

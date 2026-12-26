@@ -207,10 +207,35 @@ pub struct ObjectiveAgg {
     pub repeat_agg_param: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MockModel {
+    Zdt1,
+    Multimodal,
+}
+
+impl Default for MockModel {
+    fn default() -> Self {
+        Self::Zdt1
+    }
+}
+
+impl MockModel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Zdt1 => "zdt1",
+            Self::Multimodal => "multimodal",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvalConfig {
     #[serde(default)]
     pub binary: Option<String>,
+    /// Analytic objective model used only with `--mock-eval` / `MOCK_EVAL=1`.
+    #[serde(default)]
+    pub mock_model: MockModel,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default = "default_csv")]
@@ -236,6 +261,7 @@ impl Default for EvalConfig {
     fn default() -> Self {
         Self {
             binary: None,
+            mock_model: MockModel::Zdt1,
             args: Vec::new(),
             csv: default_csv(),
             csv_columns: None,
@@ -676,7 +702,11 @@ impl Scenario {
 
     pub fn dataset_fingerprint(&self, mock: bool) -> String {
         if mock {
-            let mut fp = format!("mock:{}", self.slug());
+            // Default-ZDT1 bleibt `mock:{slug}`, damit bestehende Mock-Archive gültig bleiben.
+            let mut fp = match self.eval.mock_model {
+                MockModel::Zdt1 => format!("mock:{}", self.slug()),
+                other => format!("mock:{}:{}", self.slug(), other.as_str()),
+            };
             if let Some(id) = &self.dataset.dataset_id {
                 fp.push(':');
                 fp.push_str(id);
@@ -996,6 +1026,21 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
         report
             .warnings
             .push("eval.repeat_rows fehlt; Fallback auf Zeilen-Heuristik".into());
+    }
+
+    if scenario.eval.mock_model == MockModel::Multimodal {
+        let n_search = scenario
+            .space
+            .specs
+            .iter()
+            .filter(|s| s.role == Role::Search)
+            .count();
+        if n_search < 3 {
+            report.warnings.push(
+                "eval.mock_model=multimodal erwartet mindestens drei search-Parameter (x0..x2)"
+                    .into(),
+            );
+        }
     }
 
     if !crate::agg::is_known_aggregator(&scenario.repeat_aggregation.repeat_agg) {
@@ -1973,6 +2018,39 @@ mod tests {
             r.warnings
                 .iter()
                 .any(|w| w.contains("elapsed_s") && w.contains("mean")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn mock_fingerprint_keeps_zdt1_legacy_and_signs_multimodal() {
+        let zdt1: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "scenario_slug": "mock_smoke",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+            ]}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(zdt1.dataset_fingerprint(true), "mock:mock_smoke");
+
+        let mut multimodal = zdt1.clone();
+        multimodal.eval.mock_model = MockModel::Multimodal;
+        multimodal.scenario_slug = Some("p38_multimodal_mock".into());
+        assert_eq!(
+            multimodal.dataset_fingerprint(true),
+            "mock:p38_multimodal_mock:multimodal"
+        );
+
+        multimodal.space.specs = zdt1.space.specs.clone();
+        let r = validate_scenario(&multimodal);
+        assert!(
+            r.warnings
+                .iter()
+                .any(|w| w.contains("mock_model=multimodal")),
             "{r:?}"
         );
     }

@@ -67,7 +67,7 @@ python3 tests/test_ci_prepare_data.py   # Cut-/Provider-Auflösung für die Refe
 python3 tests/test_ci_scripts.py        # Szenario-Patcher, Pfadnormalisierung, Archivsuche
 ```
 
-Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-Gruppen, Timeouts, Aggregation, Provenance und den Mock-E2E-Lauf ab. Der Mock-CI-Workflow `.github/workflows/pareo-mock.yml` läuft mit `MOCK_EVAL=1` (2 Regionen × 5 Trials) und braucht kein externes Eval.
+Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-Gruppen, Timeouts, Aggregation, Provenance, den Mock-E2E-Lauf, das G20-Gate und den multimodalen Stresstest P3-8 ab. Der Mock-CI-Workflow `.github/workflows/pareo-mock.yml` läuft mit `MOCK_EVAL=1` (2 Regionen × 5 Trials) und braucht kein externes Eval. Protokolle: [`trials/G20.md`](trials/G20.md), [`trials/P38.md`](trials/P38.md).
 
 ## GitHub Actions
 
