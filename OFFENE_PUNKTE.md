@@ -117,17 +117,19 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 
 - Relativer HV-Gewinn bleibt bei nicht-positivem `hv_prev` undefiniert; `hv_eps`/`hv_patience` greifen dann nicht. Verhalten ist kommentiert und getestet.
 
+### P2-9 Deklarierter Suchraum nicht vollständig erreichbar — erledigt
+
+**Dateien:** `src/space.rs`, `src/config.rs`, `KONZEPT.md` §4.3, `ci/scenarios/rialto.json`, `ci/scenarios/dashboard_v030_smoke.json`
+
+- `log_int` erlaubt alle ganzen Zahlen in `[lo, hi]`; die bisherige Potenz-Diskretisierung ist entfernt. `[0,1]` wird weiter approximativ logarithmisch abgebildet (Default `log_base=2`, optional `10`) und auf die nächste ganze Zahl gerundet/geclamped.
+- `log_int_grid` liefert die vollständige Wertemenge; `validate_params` akzeptiert jeden ganzzahligen Wert in `[lo, hi]` und lehnt Werte außerhalb sowie nicht-ganzzahlige Bounds ohne ganze Zahl ab.
+- `range` mit `step` bildet auf die Grid-Indizes `lo + k*step ≤ hi` ab: jeder Rasterpunkt inklusive letztem ist erreichbar, Snap/Encode sind konsistent, Off-Grid-Werte werden in `validate_params` abgelehnt.
+- `log_list` bleibt auf die deklarierten `count` logarithmisch verteilten Punkte begrenzt; Decode/Encode snappen konsistent auf den nächsten Gitterpunkt.
+- `validate-space` warnt jetzt bei kollabierten oder ausgedünnten Gittern (`range`+`step` ohne hi auf dem Raster, `log_int` ohne mehrere ganze Zahlen/gerundete Grenzen, doppelte `list`-Werte, kollabierte `log_list`-Gitter).
+- Szenarien mit `log_int` wurden auf `space_version: "2"` angehoben; bestehende Archive mit Version 1 werden dadurch als anderer Suchraum behandelt.
+- Tests: vollständige Erreichbarkeit/Roundtrips für `log_int` (Basis 2 und 10), `range`+`step` inkl. nicht ausgerichtetem `hi`, `log_list`-Countmenge und Grid-Warnungen in `validate_scenario`.
+
 ## Noch offen
-
-### P2-9 Deklarierter Suchraum ist nicht vollständig erreichbar
-
-**Dateien:** `src/space.rs` (`log_int_grid`, Snap/Encode), `KONZEPT.md` §4.3, Szenarien mit `log_int`
-
-- **Grundsatz:** Jeder im Szenario deklarierte Suchraum muss vollständig erreichbar sein. `lo`/`hi`, `step`, `values` und `count` legen die erlaubte Menge fest; Log-Abbildung, Gitter und Snap dürfen Kandidaten daraus nicht stillschweigend streichen.
-- **Ist (`log_int`):** Das Gitter enthält nur Potenzen der Log-Basis. Default `log_base=2` erlaubt also nur Exponenten von 2. Beispiel `k` mit `lo=250`, `hi=500` → nur `{256}`. Im Rialto-Lauf [`51779244748`](https://github.com/5imonk/pareo/actions/runs/51779244748) hatten alle 1862 OK-Trials `k=256`; die als `search` deklarierte Dimension war faktisch tot. `KONZEPT.md` §4.3 und der Test `log2_int_grid_powers_of_two` beschreiben genau dieses Ist-Verhalten.
-- **Soll (`log_int`):** Alle ganzen Zahlen in `[lo, hi]` bleiben zulässig. Sampling, Trust-Region-Mapping und Hash nutzen weiter eine approximativ logarithmische Skala (Default log₂, optional `log_base: 10`), ohne Zwischenwerte auszuschließen.
-- **Generalisierung:** Dieselbe Erreichbarkeitsregel gilt für alle Modi. `range` mit `step` muss jeden Rasterpunkt in `[lo, hi]` treffen. `list`/`log_list` dürfen nur die bewusst deklarierte bzw. per `count` verdünnte Menge meinen, nicht ein unbemerktes Teilgitter von `lo`/`hi`. `validate-space` soll kollabierte oder unerwartet ausgedünnte Gitter als Fehler oder Warnung melden, bis das neue `log_int`-Raster steht.
-- **Folge:** `space_version` anheben, sobald sich die erreichbare Menge ändert; Snap, Encode, Hash, Tests und Dashboard-Log-Toggle anpassen. Bestehende Archive mit `log_int` sind danach ein anderer Suchraum.
 
 ### P3-2 Workflow-Timeout vs. Szenario-Budget
 

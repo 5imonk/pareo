@@ -1,6 +1,6 @@
 {
   "scenario_slug": "dashboard_v030_smoke",
-  "space_version": "1",
+  "space_version": "2",
   "scenario_seed": 11,
   "objectives": [
     {

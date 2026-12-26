@@ -46,7 +46,7 @@ pareo run-local      --scenario <scenario.json> --out-dir out --rounds N [--mock
 Ein Szenario ist eine JSON-Datei. Die wichtigsten Felder:
 
 - **`objectives`:** genau zwei `{ "name": …, "sense": "min" | "max" }`. Die Reihenfolge bestimmt die Tie-Break-Präferenz.
-- **`space.specs`:** `role` (`fixed` oder `search`) und `mode` (`fixed`, `range`, `log_range`, `log_int`, `list`, `log_list`), optional `step`, `values`, `count` und `log_base` (`2` Default oder `10`). Mindestens ein `search`-Parameter ist nötig.
+- **`space.specs`:** `role` (`fixed` oder `search`) und `mode` (`fixed`, `range`, `log_range`, `log_int`, `list`, `log_list`), optional `step`, `values`, `count` und `log_base` (`2` Default oder `10`). `log_int` erlaubt alle ganzen Zahlen in `lo..=hi`; `range` mit `step` trifft jeden Rasterpunkt `lo + k*step ≤ hi`; `list`/`log_list` nutzen genau die deklarierten bzw. per `count` erzeugten Werte. Mindestens ein `search`-Parameter ist nötig; `validate-space` warnt bei kollabierten oder ausgedünnten Gittern.
 - **`eval`:** `binary`, `args` mit Platzhaltern `{out_dir}`, `{seed}` und `{<param>}`, `csv` (Default `summary.csv`), `csv_columns` (muss beide Objective-Namen enthalten), `repeat_rows` (`per_seed` oder `aggregated`), `n_repeats`, `seed_base`, optional `identity` (freie Provenance-Map). Absolute Pfade sind empfohlen, weil das Eval im Trial-Verzeichnis läuft.
 - **`repeat_aggregation`:**
   - Legacy `source = "eval"`: Das Eval liefert bereits aggregierte Werte (`repeat_rows = "aggregated"`, typischerweise `repeat_agg = "identity"`); `eval.invocation`/`eval.forbidden_args` werden ignoriert.

@@ -847,6 +847,7 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
         if let Err(e) = crate::space::validate_spec(spec) {
             report.errors.push(e);
         }
+        report.warnings.extend(crate::space::grid_warnings(spec));
         if let Some(base) = spec.log_base {
             if base != 2 && base != 10 {
                 report
@@ -1720,6 +1721,86 @@ mod tests {
                 r.errors
             );
         }
+    }
+
+    #[test]
+    fn validate_scenario_reports_collapsed_and_thinned_grids() {
+        let scenario = |spec: serde_json::Value| -> Scenario {
+            serde_json::from_value(serde_json::json!({
+                "space_version": "2",
+                "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+                "space": {"specs": [spec]}
+            }))
+            .unwrap()
+        };
+
+        let full = validate_scenario(&scenario(serde_json::json!({
+            "name":"k","role":"search","mode":"log_int","lo":250,"hi":500
+        })));
+        assert!(full.errors.is_empty(), "{:?}", full.errors);
+        assert!(
+            !full.warnings.iter().any(|w| w.contains("log_int")),
+            "{:?}",
+            full.warnings
+        );
+
+        let fractional = validate_scenario(&scenario(serde_json::json!({
+            "name":"k","role":"search","mode":"log_int","lo":250.2,"hi":500.8
+        })));
+        assert!(fractional.errors.is_empty(), "{:?}", fractional.errors);
+        assert!(
+            fractional.warnings.iter().any(|w| w.contains("abgebildet")),
+            "{:?}",
+            fractional.warnings
+        );
+
+        let empty_int = validate_scenario(&scenario(serde_json::json!({
+            "name":"k","role":"search","mode":"log_int","lo":250.2,"hi":250.8
+        })));
+        assert!(
+            empty_int
+                .errors
+                .iter()
+                .any(|e| e.contains("keine ganze Zahl")),
+            "{:?}",
+            empty_int.errors
+        );
+
+        let collapsed_range = validate_scenario(&scenario(serde_json::json!({
+            "name":"x","role":"search","mode":"range","lo":0,"hi":1,"step":2
+        })));
+        assert!(
+            collapsed_range
+                .warnings
+                .iter()
+                .any(|w| w.contains("kollabiertes range-step-Gitter")),
+            "{:?}",
+            collapsed_range.warnings
+        );
+
+        let thinned_range = validate_scenario(&scenario(serde_json::json!({
+            "name":"x","role":"search","mode":"range","lo":0,"hi":1,"step":0.3
+        })));
+        assert!(
+            thinned_range
+                .warnings
+                .iter()
+                .any(|w| w.contains("ausgedünnt")),
+            "{:?}",
+            thinned_range.warnings
+        );
+
+        let duplicate_list = validate_scenario(&scenario(serde_json::json!({
+            "name":"algo","role":"search","mode":"list","values":["a","a","b"]
+        })));
+        assert!(
+            duplicate_list
+                .warnings
+                .iter()
+                .any(|w| w.contains("doppelte Werte")),
+            "{:?}",
+            duplicate_list.warnings
+        );
     }
 
     #[test]

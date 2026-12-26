@@ -84,7 +84,7 @@ Anlehnung an Dashboard `spec-row` (`fixed` / `range` / `list`):
 | `fixed` | Ein Wert |
 | `range` | `lo:hi`, linear, optional `step` |
 | `log_range` | Kontinuierlich uniform im **Log-Domain** (siehe Log-Basis unten) |
-| `log_int` | Ganzzahlen, uniform auf logarithmisch gesperrtem Raster |
+| `log_int` | Ganzzahlen in `[lo, hi]`; alle Werte erreichbar, uniform über eine approximativ logarithmische Skala |
 | `list` | Explizite Werte oder Kategorien (kommagetrennt) |
 | `log_list` | Aus `lo`, `hi`, `count` eine geometrische Folge erzeugen (diskret, log-spaced) |
 
@@ -99,9 +99,10 @@ Für **log-kontinuierlich** und **log-diskret** (`log_int`, `log_list`, `log_ran
 | **Standard** | **log₂** — Exponenten sind „Verdopplungen/Halbierungen“, gut für Grenzen wie Potenzen von 2 (Fenster, Batch, Nachbarschaft). |
 | **Optional** | Pro Parameter `log_base: 2 \| 10` im Szenario; Default **2**. |
 | **Unterschied** | Nur die Abbildung zwischen gespeichertem Wert und uniformem \([0,1]\)-Anteil: `log2` zählt in Oktaven, `log10` in Dekaden. Für gleiches `lo`/`hi` liegt bei `log10` die Dichte auf kleinen Werten **stärker** als bei `log2`. |
-| **Continuous vs. discrete** | `log_range`: kontinuierlich im Log-Raum. `log_int` / `log_list`: nach Mapping runden/snap auf erlaubte Gitterpunkte; ungültige Snaps → **reject** (`invalid_params`), danach Resample (§6.2). |
+| **Continuous vs. discrete** | `log_range`: kontinuierlich im Log-Raum. `log_int`: alle ganzen Zahlen in `[lo, hi]` bleiben zulässig; `[0,1]` wird logarithmisch abgebildet und auf die nächste ganze Zahl gerundet (auf `[ceil(lo), floor(hi)]` geclamped). `log_list`: genau `count` logarithmisch verteilte Werte zwischen `lo` und `hi`; `[0,1]` snappt auf den nächsten dieser Gitterpunkte. Werte außerhalb der deklarierten Menge → **reject** (`invalid_params`), danach Resample (§6.2). |
+| **Erreichbarkeit** | Jeder deklarierte Suchraum ist vollständig erreichbar: `range` mit `step` trifft jeden Rasterpunkt `lo + k*step ≤ hi`, `log_int` jede ganze Zahl in `[lo, hi]`, `list` genau die deklarierten Werte und `log_list` genau die per `count` erzeugte Folge. `validate-space` warnt bei kollabierten oder unerwartet ausgedünnten Gittern. |
 
-**Beispiel `log_int` mit Basis 2:** `lo=32`, `hi=512` → Kandidaten \(2^5 … 2^9\) (nach Snap-Regel), uniform über Exponenten.
+**Beispiel `log_int` mit Basis 2:** `lo=32`, `hi=512` → alle ganzen Zahlen 32…512 sind zulässig; die Abbildung von `[0,1]` ist logarithmisch, also werden kleine Werte dichter gesampelt als bei linearer Skala. Für `lo=250`, `hi=600` sind u. a. `251`, `300` und `500` erreichbar; die Basis skaliert die Log-Abbildung, schließt aber keine Zwischenwerte aus.
 
 Intern: nur **`search`**-Parameter fließen in Region-Geometrie ein (siehe G4 unten). Kontinuierliche Anteile auf \([0,1]\); Listen/Kategorien als Index-Anteil \([0,1]\).
 

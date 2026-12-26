@@ -33,6 +33,12 @@ pub fn validate_spec(spec: &SearchSpec) -> Result<(), String> {
                     return Err(format!("{}: step muss > 0 sein", spec.name));
                 }
             }
+            if spec.mode == SpecMode::LogInt && log_int_bounds(spec).is_none() {
+                return Err(format!(
+                    "{}: log_int-Gitter enthält keine ganze Zahl in [lo, hi]",
+                    spec.name
+                ));
+            }
         }
         SpecMode::List => {
             if spec.values.as_ref().map(|v| v.is_empty()).unwrap_or(true) {
@@ -64,30 +70,88 @@ pub fn log_base(spec: &SearchSpec) -> u32 {
     spec.log_base.unwrap_or(2)
 }
 
-pub fn log_int_grid(spec: &SearchSpec) -> Vec<i64> {
-    let lo = spec.lo.unwrap_or(1.0);
-    let hi = spec.hi.unwrap_or(lo);
+fn effective_log_base(spec: &SearchSpec) -> f64 {
     let base = log_base(spec) as f64;
-    let mut out = Vec::new();
-    let start = lo.log(base).ceil() as i32 - 1;
-    let end = hi.log(base).floor() as i32 + 1;
-    for exp in start..=end {
-        let v = base.powi(exp).round() as i64;
-        if v as f64 >= lo - 1e-12
-            && v as f64 <= hi + 1e-12
-            && v > 0
-            && out.last().copied() != Some(v)
-        {
-            out.push(v);
-        }
+    if base.is_finite() && base > 1.0 {
+        base
+    } else {
+        2.0
     }
-    if out.is_empty() {
-        let snapped = lo.round() as i64;
-        if snapped as f64 >= lo && snapped as f64 <= hi {
-            out.push(snapped);
-        }
+}
+
+/// Integer bounds actually reachable for `log_int`: ceil(lo)..=floor(hi).
+pub fn log_int_bounds(spec: &SearchSpec) -> Option<(i64, i64)> {
+    let lo = spec.lo?;
+    let hi = spec.hi?;
+    if !lo.is_finite() || !hi.is_finite() || lo <= 0.0 || hi < lo {
+        return None;
     }
-    out
+    let low = lo.ceil();
+    let high = hi.floor();
+    if !low.is_finite() || !high.is_finite() || low > high {
+        return None;
+    }
+    if low < i64::MIN as f64 || high > i64::MAX as f64 {
+        return None;
+    }
+    Some((low as i64, high as i64))
+}
+
+pub fn log_int_grid(spec: &SearchSpec) -> Vec<i64> {
+    match log_int_bounds(spec) {
+        Some((lo, hi)) => (lo..=hi).collect(),
+        None => Vec::new(),
+    }
+}
+
+fn decode_log_int_value(spec: &SearchSpec, u: f64) -> Result<i64> {
+    let (low, high) = log_int_bounds(spec)
+        .ok_or_else(|| anyhow::anyhow!("leeres log_int-Gitter {}", spec.name))?;
+    if low == high {
+        return Ok(low);
+    }
+    let base = effective_log_base(spec);
+    let u = u.clamp(0.0, 1.0);
+    let log_span = (high as f64 / low as f64).log(base);
+    let x = low as f64 * base.powf(u * log_span);
+    Ok((x.round() as i64).clamp(low, high))
+}
+
+fn encode_log_int_value(spec: &SearchSpec, v: f64) -> Result<f64> {
+    let (low, high) = log_int_bounds(spec)
+        .ok_or_else(|| anyhow::anyhow!("leeres log_int-Gitter {}", spec.name))?;
+    if low == high {
+        return Ok(0.0);
+    }
+    let base = effective_log_base(spec);
+    let v = v.clamp(low as f64, high as f64);
+    let t = (v / low as f64).log(base) / (high as f64 / low as f64).log(base);
+    Ok(t.clamp(0.0, 1.0))
+}
+
+/// Number of steps (`n`) for a `range` with `step`: values are `lo + k*step`,
+/// `k in 0..=n`, with the last value still inside `[lo, hi]`.
+fn range_step_grid(spec: &SearchSpec) -> Option<(f64, usize)> {
+    let lo = spec.lo?;
+    let hi = spec.hi?;
+    let step = spec.step?;
+    if !lo.is_finite() || !hi.is_finite() || hi < lo || !step.is_finite() || step <= 0.0 {
+        return None;
+    }
+    let q = (hi - lo) / step;
+    if !q.is_finite() || q < 0.0 || q >= usize::MAX as f64 {
+        return None;
+    }
+    let value_tol = 16.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(1.0);
+    let limit = hi + value_tol;
+    let mut n = q.floor() as usize;
+    while n > 0 && lo + n as f64 * step > limit {
+        n -= 1;
+    }
+    if n < usize::MAX && lo + (n + 1) as f64 * step <= limit {
+        n += 1;
+    }
+    Some((lo, n))
 }
 
 pub fn log_list_grid(spec: &SearchSpec) -> Vec<f64> {
@@ -100,6 +164,112 @@ pub fn log_list_grid(spec: &SearchSpec) -> Vec<f64> {
             lo * (hi / lo).powf(t)
         })
         .collect()
+}
+
+/// Diagnose collapsed or unexpectedly thinned grids in `validate-space`.
+pub fn grid_warnings(spec: &SearchSpec) -> Vec<String> {
+    let mut out = Vec::new();
+    match spec.mode {
+        SpecMode::Range => {
+            if let (Some(lo), Some(hi), Some(step)) = (spec.lo, spec.hi, spec.step) {
+                if lo.is_finite() && hi.is_finite() && step.is_finite() && step > 0.0 && hi > lo {
+                    if let Some((_, n)) = range_step_grid(spec) {
+                        if n == 0 {
+                            out.push(format!(
+                                "{}: kollabiertes range-step-Gitter: nur {} erreichbar",
+                                spec.name,
+                                canonical_float(lo)
+                            ));
+                        } else {
+                            let last = lo + n as f64 * step;
+                            let tol = 1e-9 * (hi - lo).abs().max(step);
+                            if (last - hi).abs() > tol {
+                                out.push(format!(
+                                    "{}: range mit step {} ist ausgedünnt: hi {} liegt nicht auf dem Raster, letzter erreichbarer Wert ist {}",
+                                    spec.name,
+                                    canonical_float(step),
+                                    canonical_float(hi),
+                                    canonical_float(last)
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SpecMode::LogInt => {
+            if let (Some(lo), Some(hi)) = (spec.lo, spec.hi) {
+                if lo.is_finite() && hi.is_finite() && lo > 0.0 && hi > lo {
+                    if let Some((low, high)) = log_int_bounds(spec) {
+                        if low == high {
+                            out.push(format!(
+                                "{}: kollabiertes log_int-Gitter: nur {} erreichbar",
+                                spec.name, low
+                            ));
+                        } else if (lo - low as f64).abs() > 1e-9 || (hi - high as f64).abs() > 1e-9
+                        {
+                            out.push(format!(
+                                "{}: log_int-Grenzen {}..{} werden auf ganze Zahlen {}..{} abgebildet",
+                                spec.name,
+                                canonical_float(lo),
+                                canonical_float(hi),
+                                low,
+                                high
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        SpecMode::List => {
+            if let Some(values) = &spec.values {
+                let mut seen = std::collections::BTreeSet::new();
+                let mut duplicates = 0usize;
+                for value in values {
+                    if !seen.insert(json_to_string(value)) {
+                        duplicates += 1;
+                    }
+                }
+                if duplicates > 0 {
+                    out.push(format!(
+                        "{}: list enthält {} doppelte Werte ({} eindeutige von {})",
+                        spec.name,
+                        duplicates,
+                        seen.len(),
+                        values.len()
+                    ));
+                }
+                if seen.len() == 1 {
+                    out.push(format!(
+                        "{}: kollabiertes list-Gitter: nur ein eindeutiger Wert erreichbar",
+                        spec.name
+                    ));
+                }
+            }
+        }
+        SpecMode::LogList => {
+            if let (Some(lo), Some(hi), Some(count)) = (spec.lo, spec.hi, spec.count) {
+                if lo.is_finite() && hi.is_finite() && lo > 0.0 && hi > lo && count >= 2 {
+                    let grid = log_list_grid(spec);
+                    let distinct = grid
+                        .iter()
+                        .map(|v| v.to_bits())
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len();
+                    if distinct < grid.len() {
+                        out.push(format!(
+                            "{}: log_list ist ausgedünnt: count {} ergibt nur {} unterschiedliche Gitterpunkte",
+                            spec.name,
+                            count,
+                            distinct
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 pub fn is_continuous(spec: &SearchSpec) -> bool {
@@ -186,10 +356,18 @@ fn decode_one(spec: &SearchSpec, u: f64) -> Result<String> {
         SpecMode::Range => {
             let lo = spec.lo.unwrap();
             let hi = spec.hi.unwrap();
-            let mut v = lo + u * (hi - lo);
+            let mut v = lo + u.clamp(0.0, 1.0) * (hi - lo);
             if let Some(step) = spec.step {
                 if step > 0.0 {
-                    v = lo + ((v - lo) / step).round() * step;
+                    let (grid_lo, n) = range_step_grid(spec).ok_or_else(|| {
+                        anyhow::anyhow!("ungültiges range-step-Gitter {}", spec.name)
+                    })?;
+                    let k = if n == 0 {
+                        0
+                    } else {
+                        ((u.clamp(0.0, 1.0) * n as f64).round() as usize).min(n)
+                    };
+                    v = (grid_lo + k as f64 * step).min(hi).max(lo);
                     if v < lo - 1e-12 || v > hi + 1e-12 {
                         bail!("snap reject {}", spec.name);
                     }
@@ -205,23 +383,20 @@ fn decode_one(spec: &SearchSpec, u: f64) -> Result<String> {
             Ok(canonical_float(v))
         }
         SpecMode::LogInt => {
-            let grid = log_int_grid(spec);
-            if grid.is_empty() {
-                bail!("leeres log_int-Gitter {}", spec.name);
-            }
-            let idx = ((u * (grid.len() as f64 - 1e-12)).floor() as usize).min(grid.len() - 1);
-            let v = grid[idx];
-            let lo = spec.lo.unwrap();
-            let hi = spec.hi.unwrap();
-            if (v as f64) < lo - 1e-9 || (v as f64) > hi + 1e-9 {
-                bail!("snap reject {}", spec.name);
-            }
+            let v = decode_log_int_value(spec, u)?;
             Ok(v.to_string())
         }
         SpecMode::LogList => {
             let grid = log_list_grid(spec);
-            let idx = ((u * (grid.len() as f64 - 1e-12)).floor() as usize).min(grid.len() - 1);
-            Ok(canonical_float(grid[idx]))
+            if grid.is_empty() {
+                bail!("leeres log_list-Gitter {}", spec.name);
+            }
+            let idx = if grid.len() <= 1 {
+                0
+            } else {
+                (u.clamp(0.0, 1.0) * (grid.len() - 1) as f64).round() as usize
+            };
+            Ok(canonical_float(grid[idx.min(grid.len() - 1)]))
         }
         SpecMode::List => {
             let values = spec.values.as_ref().unwrap();
@@ -237,23 +412,31 @@ fn encode_continuous(spec: &SearchSpec, raw: &str) -> Result<f64> {
         SpecMode::Range => {
             let lo = spec.lo.unwrap();
             let hi = spec.hi.unwrap();
+            if let Some(step) = spec.step {
+                if step > 0.0 {
+                    let (grid_lo, n) = range_step_grid(spec).ok_or_else(|| {
+                        anyhow::anyhow!("ungültiges range-step-Gitter {}", spec.name)
+                    })?;
+                    if n == 0 {
+                        return Ok(0.0);
+                    }
+                    let k = ((v - grid_lo) / step).round().clamp(0.0, n as f64);
+                    return Ok((k / n as f64).clamp(0.0, 1.0));
+                }
+            }
             Ok(((v - lo) / (hi - lo)).clamp(0.0, 1.0))
         }
-        SpecMode::LogRange | SpecMode::LogList => {
+        SpecMode::LogRange => {
             let lo = spec.lo.unwrap();
             let hi = spec.hi.unwrap();
             Ok(((v / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0))
         }
-        SpecMode::LogInt => {
-            let grid = log_int_grid(spec);
-            let iv = v.round() as i64;
-            let idx = grid.iter().position(|g| *g == iv).unwrap_or(0);
-            if grid.len() <= 1 {
-                Ok(0.0)
-            } else {
-                Ok(idx as f64 / (grid.len() - 1) as f64)
-            }
+        SpecMode::LogList => {
+            let lo = spec.lo.unwrap();
+            let hi = spec.hi.unwrap();
+            Ok(((v / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0))
         }
+        SpecMode::LogInt => encode_log_int_value(spec, v),
         _ => Ok(0.0),
     }
 }
@@ -307,6 +490,19 @@ pub fn validate_params(specs: &[SearchSpec], values: &BTreeMap<String, String>) 
                 if v < lo - 1e-9 || v > hi + 1e-9 {
                     bail!("{} außerhalb [{lo},{hi}]", spec.name);
                 }
+                if let Some(step) = spec.step {
+                    if step > 0.0 {
+                        let (grid_lo, n) = range_step_grid(spec).ok_or_else(|| {
+                            anyhow::anyhow!("ungültiges range-step-Gitter {}", spec.name)
+                        })?;
+                        let k = ((v - grid_lo) / step).round();
+                        let snapped = grid_lo + k * step;
+                        let tol = 1e-9 * snapped.abs().max(1.0);
+                        if k < 0.0 || k > n as f64 || (v - snapped).abs() > tol {
+                            bail!("{} nicht auf step-Raster", spec.name);
+                        }
+                    }
+                }
             }
             SpecMode::LogRange => {
                 let v: f64 = raw.parse()?;
@@ -316,8 +512,10 @@ pub fn validate_params(specs: &[SearchSpec], values: &BTreeMap<String, String>) 
             }
             SpecMode::LogInt => {
                 let v: i64 = raw.parse()?;
-                if !log_int_grid(spec).contains(&v) {
-                    bail!("{} nicht auf log_int-Gitter", spec.name);
+                let (low, high) = log_int_bounds(spec)
+                    .ok_or_else(|| anyhow::anyhow!("leeres log_int-Gitter {}", spec.name))?;
+                if v < low || v > high {
+                    bail!("{} außerhalb [{low},{high}]", spec.name);
                 }
             }
             SpecMode::LogList => {
@@ -393,6 +591,10 @@ fn canonicalize_value(spec: &SearchSpec, raw: &str) -> String {
             .parse::<f64>()
             .map(canonical_float)
             .unwrap_or_else(|_| raw.to_string()),
+        SpecMode::LogInt => raw
+            .parse::<i64>()
+            .map(|v| v.to_string())
+            .unwrap_or_else(|_| raw.to_string()),
         _ => raw.to_string(),
     }
 }
@@ -431,18 +633,129 @@ mod tests {
     }
 
     #[test]
-    fn log2_int_grid_powers_of_two() {
-        let g = log_int_grid(&spec_log_int(2));
-        assert_eq!(g, vec![32, 64, 128, 256, 512]);
+    fn log2_int_grid_reaches_every_integer() {
+        let spec = spec_log_int(2);
+        let g = log_int_grid(&spec);
+        assert_eq!(g.len(), 512 - 32 + 1);
+        assert_eq!(g.first(), Some(&32));
+        assert_eq!(g.last(), Some(&512));
+        for v in 32..=512 {
+            assert!(g.contains(&v), "missing {v}");
+            let u = encode_one(&spec, &v.to_string()).unwrap();
+            let decoded = decode_one(&spec, u).unwrap();
+            assert_eq!(decoded, v.to_string(), "roundtrip failed for {v}");
+        }
     }
 
     #[test]
-    fn log10_int_grid_differs() {
+    fn log10_int_grid_also_reaches_every_integer() {
         let mut s = spec_log_int(10);
         s.lo = Some(10.0);
         s.hi = Some(1000.0);
         let g = log_int_grid(&s);
-        assert_eq!(g, vec![10, 100, 1000]);
+        assert_eq!(g.len(), 1000 - 10 + 1);
+        assert_eq!(g.first(), Some(&10));
+        assert_eq!(g.last(), Some(&1000));
+        for v in [11, 42, 99, 101, 500, 999] {
+            let u = encode_one(&s, &v.to_string()).unwrap();
+            assert_eq!(decode_one(&s, u).unwrap(), v.to_string());
+        }
+        let h = param_hash(
+            "2",
+            "mock:s",
+            &[s.clone()],
+            &BTreeMap::from([("k".to_string(), "500".to_string())]),
+            "n_repeats=1",
+        );
+        assert_eq!(h.len(), 64);
+    }
+
+    #[test]
+    fn log_int_decodes_all_integers_from_unit_samples() {
+        let mut s = spec_log_int(2);
+        s.lo = Some(250.0);
+        s.hi = Some(500.0);
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..=20_000 {
+            let u = i as f64 / 20_000.0;
+            seen.insert(decode_one(&s, u).unwrap().parse::<i64>().unwrap());
+        }
+        assert_eq!(seen.len(), 251, "not all integers reached: {seen:?}");
+        assert_eq!(decode_one(&s, 0.0).unwrap(), "250");
+        assert_eq!(decode_one(&s, 1.0).unwrap(), "500");
+        assert!(validate_params(
+            &[s.clone()],
+            &BTreeMap::from([("k".to_string(), "333".to_string())])
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn log_int_rejects_values_outside_declared_bounds() {
+        let s = spec_log_int(2);
+        assert!(validate_params(
+            &[s],
+            &BTreeMap::from([("k".to_string(), "513".to_string())])
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn range_step_reaches_last_grid_point_when_hi_is_not_aligned() {
+        let spec = SearchSpec {
+            name: "x".into(),
+            role: Role::Search,
+            mode: SpecMode::Range,
+            lo: Some(0.0),
+            hi: Some(1.0),
+            step: Some(0.4),
+            value: None,
+            values: None,
+            count: None,
+            log_base: None,
+        };
+        assert_eq!(decode_one(&spec, 0.0).unwrap(), "0");
+        assert_eq!(decode_one(&spec, 0.5).unwrap(), "0.4");
+        assert_eq!(decode_one(&spec, 1.0).unwrap(), "0.8");
+        for v in ["0", "0.4", "0.8"] {
+            let u = encode_one(&spec, v).unwrap();
+            assert_eq!(decode_one(&spec, u).unwrap(), v);
+            assert!(validate_params(
+                &[spec.clone()],
+                &BTreeMap::from([("x".to_string(), v.to_string())])
+            )
+            .is_ok());
+        }
+        assert!(validate_params(
+            &[spec],
+            &BTreeMap::from([("x".to_string(), "0.5".to_string())])
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn log_list_keeps_declared_count_points() {
+        let spec = SearchSpec {
+            name: "x".into(),
+            role: Role::Search,
+            mode: SpecMode::LogList,
+            lo: Some(1.0),
+            hi: Some(1000.0),
+            step: None,
+            value: None,
+            values: None,
+            count: Some(4),
+            log_base: None,
+        };
+        let g = log_list_grid(&spec);
+        assert_eq!(g.len(), 4);
+        assert!((g[0] - 1.0).abs() < 1e-12);
+        assert!((g[1] - 10.0).abs() < 1e-9);
+        assert!((g[2] - 100.0).abs() < 1e-9);
+        assert!((g[3] - 1000.0).abs() < 1e-12);
+        assert_eq!(decode_one(&spec, 0.0).unwrap(), "1");
+        assert_eq!(decode_one(&spec, 0.5).unwrap(), "100");
+        assert_eq!(decode_one(&spec, 1.0).unwrap(), "1000");
     }
 
     #[test]

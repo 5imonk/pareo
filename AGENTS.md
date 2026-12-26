@@ -55,7 +55,7 @@ pareo/
 | Trust Regions (Box) | `L` = TuRBO-Kantenlänge, Box `center ± L/2`; Überlappung ok; η nur FPS-Zentren |
 | `lineage_id` | Stabil bei Refine; UCB und `n_trials_ok` zählen über die Lineage (§6.4) |
 | `max_regions` | Cap paralleler Jobs; `n_regions` pro Runde variabel |
-| Log-diskret **log₂** | Default; `log_base: 10` pro Parameter optional |
+| Log-diskret **log₂** | Default; `log_base: 10` pro Parameter optional. `log_int` erlaubt alle ganzen Zahlen in `[lo, hi]` (logarithmisch gesampelt/gesnappt, keine Potenz-Lücken); `range`+`step` und `log_list` sind vollständig erreichbar; `validate-space` warnt bei kollabierten/ausgedünnten Gittern |
 | Jeder Param **fixed oder search** | Generischer Suchraum wie Dashboard `spec-row` |
 | Aggregator aus Palette | Wie `sdo-eval` (`penalized-median`, `mean-std`, `cvar`, `lower-bound`) plus `median`/`mean`/`min`/`max`/`best`/`worst`; in Pareo **sense-aware** (§5.2). Parameter endlich ≥ 0, `cvar` in `(0,1]`. `source=eval` + `sense: min` → `validate-space`-Warnung |
 | v2-Seeds (`source=pareo`) | `eval.n_repeats=K` Subprozesse mit Seeds `seed_base..seed_base+K-1` (common block/CRN), `{seed}` in `eval.args` Pflicht, `repeat_rows=per_seed` Pflicht, `per_objective`-Aggregation in Pareo. Strikt: alle `K` Seeds ok, keine Teilaggregation; `trial_timeout_s` = Gruppenbudget, `elapsed_s` = Gruppenwalltime; Seed-Ordner `seed-<s>`; `eval_seeds` in `trials.csv`; `eval_identity` für `source=pareo` erweitert, `source=eval` unverändert (§16) |
