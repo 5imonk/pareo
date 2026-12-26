@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -26,6 +27,40 @@ class PrepareDataPathTests(unittest.TestCase):
         for value in ("../secret.arff", "external/../secret.arff", "external/.."):
             with self.assertRaises(SystemExit):
                 prep.normalize_path(value)
+
+
+class WorkflowContractTests(unittest.TestCase):
+    def test_mock_path_filter_includes_round_workflow(self) -> None:
+        text = (ROOT / ".github/workflows/pareo-mock.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count("'.github/workflows/pareo-round.yml'"), 2)
+
+    def test_round_workflow_timeout_uses_dispatch_input(self) -> None:
+        text = (ROOT / ".github/workflows/pareo-round.yml").read_text(encoding="utf-8")
+        self.assertIn("shard_timeout_minutes:", text)
+        self.assertIn(
+            "timeout-minutes: ${{ fromJSON(inputs.shard_timeout_minutes) }}", text
+        )
+        self.assertEqual(text.count("shard_timeout_minutes=${SHARD_TIMEOUT_MINUTES}"), 2)
+        self.assertIn("eval_timing", text)
+
+    def test_run_until_stop_forwards_shard_timeout(self) -> None:
+        result = subprocess.run(
+            [
+                "bash",
+                str(ROOT / "scripts/run_until_stop.sh"),
+                "mock_smoke.json",
+                "--ref",
+                "main",
+                "--max-rounds",
+                "1",
+                "--dry-run",
+            ],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("shard_timeout_minutes=360", result.stdout)
 
 
 class PrepareEvalScenarioTests(unittest.TestCase):

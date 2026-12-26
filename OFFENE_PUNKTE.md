@@ -13,6 +13,10 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 
 ## Erledigt aus dem Review
 
+### Dashboard v2 (§16.8) — Writer erledigt
+
+Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed}` und `--n-repeats 1`. Legacy-`eval_identity` bleibt unverändert. Bericht, Meta-Flags und Token-Dispatch stehen weiter unten unter den offenen Themen.
+
 ### P1-1 Subprozess-I/O und Prozessbaum — erledigt
 
 **Dateien:** `src/eval_client.rs`
@@ -117,6 +121,21 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 
 - Relativer HV-Gewinn bleibt bei nicht-positivem `hv_prev` undefiniert; `hv_eps`/`hv_patience` greifen dann nicht. Verhalten ist kommentiert und getestet.
 
+### P3-2 Workflow-Timeout vs. Szenario-Budget — erledigt
+
+**Dateien:** `src/config.rs`, `.github/workflows/pareo-round.yml`, `scripts/run_until_stop.sh`, `KONZEPT.md` §5.4/§16.9
+
+- Neues `eval_timing.shard_job_timeout_s` (Default `21600` = 6 h, hosted-kompatibel), validiert gegen `shard_wall_budget_s + job_overhead_s + trial_timeout_s`, hosted ≤ 6 h und GitHub-Actions-Limit 5 Tage.
+- `pareo-round.yml` setzt `timeout-minutes: ${{ fromJSON(inputs.shard_timeout_minutes) }}` (Default 360); Auto-Chain und `scripts/run_until_stop.sh` leiten den Input aus `eval_timing.shard_job_timeout_s` ab.
+- Self-Hosted-Fenster > 6 h bleiben damit vorbereitet, sobald eigene Runner eingerichtet sind; heute bleibt `runs-on: ubuntu-latest` und der Default 6 h.
+- Tests: Validierungsfälle in `src/config.rs`, Workflow-/Wrapper-Vertrag in `tests/test_ci_scripts.py`.
+
+### P3-7 Mock-Pfadfilter lässt `pareo-round.yml` aus — erledigt
+
+**Datei:** `.github/workflows/pareo-mock.yml`
+
+- Push-/PR-Pfadfilter enthalten jetzt `.github/workflows/pareo-round.yml`; Test in `tests/test_ci_scripts.py`.
+
 ### P2-9 Deklarierter Suchraum nicht vollständig erreichbar — erledigt
 
 **Dateien:** `src/space.rs`, `src/config.rs`, `KONZEPT.md` §4.3, `ci/scenarios/rialto.json`, `ci/scenarios/dashboard_v030_smoke.json`
@@ -131,13 +150,6 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 
 ## Noch offen
 
-### P3-2 Workflow-Timeout vs. Szenario-Budget
-
-**Datei:** `.github/workflows/pareo-round.yml`, `src/config.rs`
-
-- Hosted-Shards nutzen jetzt `timeout-minutes: 360`, passend zur 6-h-Kappe in `validate_scenario`.
-- `runner_class=self_hosted` darf fachlich 6–24 h laufen, der Referenz-Workflow bricht den Shard aber weiter nach 360 Minuten ab. Entweder Timeout aus dem Szenario ableiten oder die Workflow-Grenze für Self-Hosted in der Validierung abbilden.
-
 ### P3-3 `round_wall_s` erfasst nur Plan-Start bis Merge-Ende
 
 **Dateien:** Workflows, `src/orchestrator.rs`
@@ -147,10 +159,6 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 ### P3-6 Gemischte CSV-Fehlerklassifikation
 
 - `csv::Reader`-Fehler werden als `EvalError` propagiert, Spalten-/Werteprobleme als `InvalidMetric`, Zeilenmismatch als `EvalError`. Bei Bedarf vereinheitlichen und dokumentieren.
-
-### P3-7 Mock-Pfadfilter lässt `pareo-round.yml` aus
-
-- Änderungen nur am Eval-Workflow triggern `pareo-mock.yml` nicht. Bei Bedarf den Pfadfilter um `.github/workflows/pareo-round.yml` ergänzen.
 
 ### P3-8 Multimodaler Stresstest
 
@@ -171,9 +179,9 @@ Stand: P1 und der Großteil von P2/P3 aus dem Review sind im Code umgesetzt und 
 
 ## Offene Themen außerhalb dieses Repos / zurückgestellt
 
-- **Dashboard v2 (§16.8):** `sdo-eval`-Dashboard schreibt noch Legacy `source=eval`; Umstellung auf `source=pareo` steht aus. Pareo unterstützt beide Pfade; Legacy-`eval_identity` bleibt bewusst unverändert.
 - **§16.10 v2-Ausbaustufen:** Kategorien↔Regionen (G4), `split`-Operator, Rollback/Replay (G13), optionale Seed-Variante B mit Seed-Liste.
 - **Archiv-Fallback ohne State:** Lineage-/Regions-Historie wird naturgemäß nicht rekonstruiert (`recover_plan` startet Regionen auf Archivpunkten); bei Interpretation von `recovered_from=archive` berücksichtigen.
-- **UI-Start einer Studie:** `#pareo` schreibt das Szenario und zeigt Copy-Paste; der Server ruft `gh` nicht auf. Auto-Chain braucht nur `gh workflow run pareo-round.yml -f scenario=<name>.json -f round_index=0`. `scripts/run_until_stop.sh` bleibt Host-Fallback und pollt stundenlang; ein Browser-Play soll diesen Loop nicht halten. Offen in `sdo-eval`: Commands um beide Starts ergänzen; optional lokaler Dispatch über `gh`, Status über `gh run list` / `gh run watch`. Dasselbe Szenario während einer Kette nicht parallel starten; das Szenario muss committed und gepusht sein.
-- **Laufbericht:** Nach `scripts/pull_ci.sh` liegen `pareto_front_latest.csv`, `archive.csv`, `trials.csv`, `regions.csv`, `merge_meta.json` und `next_regions.json` vor. Remote-Pareo-Läufe erscheinen in `sdo-eval` `#results` nicht. Offen: Ansicht in `sdo-eval` (Front, Archiv, Trial-Drilldown in Scatter/`summary.csv`) und/oder eigene Pareo-Ansicht (Regionen, Lineages, HV-Verlauf, Coverage). Mindestinhalt: HV-Verlauf, 2D-Front, Archiv-Tabelle, Stoppgründe, Timeout-/Fail-Anteil, Regionen pro Runde.
+- **UI-Start / Token-Dispatch:** `#pareo` schreibt das v2-Szenario und zeigt Copy-Paste. Der Server ruft `gh` noch nicht auf. Ziel: Token in den Settings von `sdo-eval`, Datei `.dashboard.json` mit Modus `0600`, GET liefert nur `token_set`. Ohne Token bleibt Copy-Paste. Auto-Chain braucht `gh workflow run pareo-round.yml -f scenario=<name>.json -f round_index=0`. `scripts/run_until_stop.sh` bleibt Host-Fallback; ein Browser-Play soll diesen Loop nicht halten. Dasselbe Szenario während einer Kette nicht parallel starten; das Szenario muss committed und gepusht sein. Anleitung: `sdo-eval/docs/remote-setup.md`.
+- **Laufbericht:** Nach `scripts/pull_ci.sh` liegen `pareto_front_latest.csv`, `archive.csv`, `trials.csv`, `regions.csv`, `merge_meta.json` und `next_regions.json` vor. Remote-Pareo-Läufe erscheinen in `sdo-eval` `#results` nicht. `archive.csv` trägt Parameter und die zwei Ziele, aber keinen stabilen Verweis auf den Eval-Report. Offen in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stoppgründen, Timeout-/Fail-Anteil, Regionen pro Runde. Ein Trial öffnet den Eval-Lauf über die Run-ID. Ein Front-Punkt wird Preset. One-Shot bleibt eine Score-Zeile und zwei deklarierte Spalten; der Dateiname darf `scores.csv` werden, wenn `eval.csv` darauf zeigt. Zielbild: `sdo-eval/docs/ui/reports-pareo.md`.
 - **`#pareo` Meta-Parameter:** Die Maske zeigt nur suchbare SDO-Hyperparameter (`k`, `x`, `rho`, Sampling-/Observe-Kurve, `t`, Rate, `outlier_ref_ratio`, `chi`, `zeta`, `e`, `chi_buffer`). Schalter der Trial-Seite fehlen. Pareo hängt `space.specs` automatisch als `--flag value` an; Flags außerhalb von `space.specs` und `eval.args` bleiben Eval-Defaults. Deshalb bleibt `--weighted-observe` bei `false`. Observe-Kurvenparameter können dann wirkungslos gesucht werden. Offen in `sdo-eval`: Trial-Seiten-Flags als feste Studienwerte nach `eval.args` schreiben, mindestens `weighted_sampling`, `weighted_observe`, `sample_repair`, `ratio_agg`, `observe_ratio_agg`, `batch_mode`, `chunk_size`, Outlier-Aggregation, Label-Flags, `horizon`, `window`, `score_offset`; optional `reverse_warmup`, `initial_points`. Boolesche Schalter später als `list` mit `true`/`false` suchbar machen.
+- **`log_int`:** Pareo erlaubt jede ganze Zahl in `[lo, hi]`. Das Dashboard darf `log_int` über den ganzen deklarierten Bereich anbieten. Eine weitere Kernkorrektur blockiert das Zielbild nicht.

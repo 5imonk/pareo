@@ -315,6 +315,11 @@ pub struct EvalTiming {
     pub shard_wall_budget_s: f64,
     #[serde(default = "default_job_overhead")]
     pub job_overhead_s: f64,
+    /// Harte Workflow-Grenze des Shard-Jobs; muss `shard_wall_budget_s +
+    /// job_overhead_s + trial_timeout_s` übersteigen. Default 6 h = hosted-Kappe;
+    /// `pareo-round.yml` setzt `timeout-minutes` aus dem Szenario abgeleitet.
+    #[serde(default = "default_shard_job_timeout")]
+    pub shard_job_timeout_s: f64,
     #[serde(default)]
     pub trials_per_shard: Option<u32>,
     #[serde(default)]
@@ -339,6 +344,11 @@ fn default_shard_budget() -> f64 {
 fn default_job_overhead() -> f64 {
     600.0
 }
+pub const HOSTED_JOB_CAP_S: f64 = 6.0 * 3600.0;
+pub const MAX_WORKFLOW_JOB_TIMEOUT_S: f64 = 5.0 * 24.0 * 3600.0;
+pub fn default_shard_job_timeout() -> f64 {
+    HOSTED_JOB_CAP_S
+}
 fn default_auto_safety() -> f64 {
     0.85
 }
@@ -360,6 +370,7 @@ impl Default for EvalTiming {
             per_trial_timeout_margin: default_timeout_margin(),
             shard_wall_budget_s: default_shard_budget(),
             job_overhead_s: default_job_overhead(),
+            shard_job_timeout_s: default_shard_job_timeout(),
             trials_per_shard: None,
             trials_per_shard_mode: TrialsMode::Fixed,
             auto_trials_safety: default_auto_safety(),
@@ -1108,6 +1119,27 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
             .errors
             .push("eval_timing.shard_wall_budget_s muss > 0 sein".into());
     }
+    let job_timeout_valid =
+        timing.shard_job_timeout_s.is_finite() && timing.shard_job_timeout_s > 0.0;
+    if !job_timeout_valid {
+        report
+            .errors
+            .push("eval_timing.shard_job_timeout_s muss > 0 sein".into());
+    } else if timing.shard_job_timeout_s > MAX_WORKFLOW_JOB_TIMEOUT_S {
+        report.errors.push(format!(
+            "eval_timing.shard_job_timeout_s ({:.0}s) > GitHub-Actions-Limit 5 Tage ({:.0}s)",
+            timing.shard_job_timeout_s, MAX_WORKFLOW_JOB_TIMEOUT_S
+        ));
+    }
+    if timing.runner_class == RunnerClass::Hosted
+        && job_timeout_valid
+        && timing.shard_job_timeout_s > HOSTED_JOB_CAP_S
+    {
+        report.errors.push(format!(
+            "hosted-Kappe: eval_timing.shard_job_timeout_s ({:.0}s) > 6h",
+            timing.shard_job_timeout_s
+        ));
+    }
     if !timing.expected_trial_elapsed_s.is_finite() || timing.expected_trial_elapsed_s <= 0.0 {
         report
             .errors
@@ -1134,13 +1166,16 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
                 timing.shard_wall_budget_s
             ));
         }
-        if timing.runner_class == RunnerClass::Hosted {
-            let cap = timing.shard_wall_budget_s + timing.job_overhead_s + t;
-            if cap >= 6.0 * 3600.0 {
-                report.errors.push(format!(
-                    "hosted-Kappe gerissen: shard_wall_budget_s + job_overhead_s + trial_timeout_s = {cap:.0}s ≥ 6h"
-                ));
-            }
+        let cap = timing.shard_wall_budget_s + timing.job_overhead_s + t;
+        if timing.runner_class == RunnerClass::Hosted && cap >= HOSTED_JOB_CAP_S {
+            report.errors.push(format!(
+                "hosted-Kappe gerissen: shard_wall_budget_s + job_overhead_s + trial_timeout_s = {cap:.0}s ≥ 6h"
+            ));
+        } else if job_timeout_valid && cap >= timing.shard_job_timeout_s {
+            report.errors.push(format!(
+                "Workflow-Job-Timeout gerissen: shard_wall_budget_s + job_overhead_s + trial_timeout_s = {cap:.0}s ≥ shard_job_timeout_s {:.0}s",
+                timing.shard_job_timeout_s
+            ));
         }
     }
 
@@ -1506,6 +1541,114 @@ mod tests {
         let report = validate_scenario(&sc);
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(sc.trials_per_shard(), 50);
+    }
+
+    #[test]
+    fn validate_workflow_shard_job_timeout() {
+        let scenario = |timing: serde_json::Value| -> Scenario {
+            serde_json::from_value(serde_json::json!({
+                "space_version": "1",
+                "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+                "space": {"specs": [
+                    {"name":"x","role":"search","mode":"range","lo":0.0,"hi":1.0}
+                ]},
+                "eval_timing": timing
+            }))
+            .unwrap()
+        };
+        let base = scenario(serde_json::json!({
+            "expected_trial_elapsed_s": 1.0,
+            "trial_timeout_s": 60.0,
+            "shard_wall_budget_s": 7200.0,
+            "job_overhead_s": 600.0
+        }));
+        assert_eq!(base.eval_timing.shard_job_timeout_s, HOSTED_JOB_CAP_S);
+        let report = validate_scenario(&base);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+
+        let too_short = scenario(serde_json::json!({
+            "expected_trial_elapsed_s": 1.0,
+            "trial_timeout_s": 60.0,
+            "shard_wall_budget_s": 7200.0,
+            "job_overhead_s": 600.0,
+            "shard_job_timeout_s": 7000.0
+        }));
+        let report = validate_scenario(&too_short);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|e| e.contains("Workflow-Job-Timeout gerissen")),
+            "{:?}",
+            report.errors
+        );
+
+        let self_hosted_default_cap = scenario(serde_json::json!({
+            "runner_class": "self_hosted",
+            "expected_trial_elapsed_s": 45.0,
+            "trial_timeout_s": 300.0,
+            "shard_wall_budget_s": 43200.0,
+            "job_overhead_s": 600.0
+        }));
+        let report = validate_scenario(&self_hosted_default_cap);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|e| e.contains("Workflow-Job-Timeout gerissen")),
+            "{:?}",
+            report.errors
+        );
+
+        let self_hosted_ok = scenario(serde_json::json!({
+            "runner_class": "self_hosted",
+            "expected_trial_elapsed_s": 45.0,
+            "trial_timeout_s": 300.0,
+            "shard_wall_budget_s": 43200.0,
+            "job_overhead_s": 600.0,
+            "shard_job_timeout_s": 46800.0
+        }));
+        let report = validate_scenario(&self_hosted_ok);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+
+        let hosted_too_last_job = scenario(serde_json::json!({
+            "expected_trial_elapsed_s": 1.0,
+            "trial_timeout_s": 60.0,
+            "shard_wall_budget_s": 7200.0,
+            "job_overhead_s": 600.0,
+            "shard_job_timeout_s": 25200.0
+        }));
+        let report = validate_scenario(&hosted_too_last_job);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|e| e.contains("hosted-Kappe: eval_timing.shard_job_timeout_s")),
+            "{:?}",
+            report.errors
+        );
+
+        let invalid = scenario(serde_json::json!({"shard_job_timeout_s": 0}));
+        let report = validate_scenario(&invalid);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|e| e.contains("eval_timing.shard_job_timeout_s muss > 0 sein")),
+            "{:?}",
+            report.errors
+        );
+
+        let beyond_actions_limit = scenario(serde_json::json!({"shard_job_timeout_s": 432001}));
+        let report = validate_scenario(&beyond_actions_limit);
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|e| e.contains("GitHub-Actions-Limit 5 Tage")),
+            "{:?}",
+            report.errors
+        );
     }
 
     fn pareo_scenario(extra: serde_json::Value) -> Scenario {

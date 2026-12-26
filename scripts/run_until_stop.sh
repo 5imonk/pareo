@@ -90,12 +90,34 @@ if ! $dry_run && ! command -v gh >/dev/null 2>&1; then
   exit 127
 fi
 
+shard_timeout_args=()
+if [[ "$workflow" == *pareo-round* ]]; then
+  shard_timeout_s=21600
+  if [[ -f "$root/ci/scenarios/$scenario" ]]; then
+    shard_timeout_s="$(python3 - "$root/ci/scenarios/$scenario" <<'PY'
+import json, math, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    value = float(data.get("eval_timing", {}).get("shard_job_timeout_s", 21600))
+    if not math.isfinite(value) or value <= 0:
+        value = 21600.0
+except Exception:
+    value = 21600.0
+print(value)
+PY
+)"
+  fi
+  shard_timeout_minutes="$(python3 -c 'import math, sys; print(max(1, math.ceil(float(sys.argv[1]) / 60.0)))' "$shard_timeout_s")"
+  shard_timeout_args=(-f "shard_timeout_minutes=${shard_timeout_minutes}")
+fi
+
 round="$start_round"
 prior="$prior_run_id"
 
 for ((dispatched = 0; dispatched < max_rounds; dispatched++)); do
   dispatch=(gh workflow run "$workflow" --repo "$repo" --ref "$ref"
-    -f "scenario=$scenario" -f "round_index=$round" -f "auto_chain=false")
+    -f "scenario=$scenario" -f "round_index=$round" -f "auto_chain=false"
+    "${shard_timeout_args[@]}")
   if [[ "$round" != "0" && -n "$prior" ]]; then
     dispatch+=(-f "prior_workflow_run_id=$prior")
   fi

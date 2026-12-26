@@ -53,7 +53,7 @@ Ein Szenario ist eine JSON-Datei. Die wichtigsten Felder:
   - v2 `source = "pareo"`: Pflicht sind `eval.repeat_rows = "per_seed"` und ein `{seed}`-Platzhalter in `eval.args`. Jeder Seed-Subprozess schreibt genau eine CSV-Zeile unter `trial-<t>/seed-<s>/`. Aggregiert wird pro Objective über `per_objective` (Fallback: `repeat_agg`/`repeat_agg_param`, Default `0.5`). Unterstützt werden `median`, `mean`, `min`, `max`, `best`, `worst`, `penalized-median`, `mean-std`, `cvar`, `lower-bound` sowie `identity`/`eval` (Passthrough nur bei einer Zeile/K=1). Parameter müssen endlich und ≥ 0 sein, `cvar` in `(0, 1]`; `min`/`max` sind wörtlich, die übrigen Aggregatoren sense-aware. Für ein `elapsed_s`-Objective ist `mean` empfohlen.
 - **`sampler` / `sampler_threshold`:** `lhs` (Default), `sobol`, `nsga2` oder `auto`; `auto` nutzt Sobol bis einschließlich `sampler_threshold` (Default 32) und darüber NSGA-II (mindestens 4 Trials/Shard).
 - **`pareto`:** `epsilon` (Laumanns-ε), optional `epsilon_auto` (`factor`, `min_trials`, optional `max`), `hv_scale` (`running` oder `fixed_after_round` mit `hv_scale_fixed_after_round`).
-- **`eval_timing`:** `expected_trial_elapsed_s`, `trial_timeout_s`, `shard_wall_budget_s`, `trials_per_shard`, `trials_per_shard_mode` (`fixed` oder `auto`; `auto` schätzt aus Archiv-`p95(elapsed_s)` ab `use_archive_p95_after_round`).
+- **`eval_timing`:** `expected_trial_elapsed_s`, `trial_timeout_s`, `shard_wall_budget_s`, `shard_job_timeout_s` (Default 21600 = 6 h; Workflow-`timeout-minutes` wird daraus abgeleitet), `trials_per_shard`, `trials_per_shard_mode` (`fixed` oder `auto`; `auto` schätzt aus Archiv-`p95(elapsed_s)` ab `use_archive_p95_after_round`).
 - **`max_regions`, `max_evals`, `stop`, `dataset.rel_path`, `scenario_seed`, `fill_regions`:** Regionen-/Budgetgrenzen, Stopp-Kriterien, Datensatzdatei für Validierung/Hash, Proposal-RNG-Seed und optionales Auffüllen freier Slots.
 
 Das vollständige Schema und alle Defaults stehen in [`KONZEPT.md`](KONZEPT.md) §5 und §16.
@@ -72,7 +72,7 @@ Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-
 
 Die mitgelieferten Workflows sind ein Referenz-Setup mit `pareo-round.yml`: Ein Workflow-Run führt genau **eine Runde** aus (`plan` → Matrix-`shard` → `merge`).
 
-Ein Start mit `round_index=0` verkettet die Folgerunden automatisch, solange `auto_chain=true` (Default), alle Shards erfolgreich sind, `stop_recommended=false` und `round_index + 1 < chain_max_rounds` (Default 50, also Runden 0 bis 49). Der fachliche Stopp bleibt `stop.max_rounds` im Szenario. Der Merge-Job braucht `actions: write`; die Workflow-Datei muss auf dem Default-Branch liegen.
+Ein Start mit `round_index=0` verkettet die Folgerunden automatisch, solange `auto_chain=true` (Default), alle Shards erfolgreich sind, `stop_recommended=false` und `round_index + 1 < chain_max_rounds` (Default 50, also Runden 0 bis 49). Der fachliche Stopp bleibt `stop.max_rounds` im Szenario. Der Merge-Job braucht `actions: write`; die Workflow-Datei muss auf dem Default-Branch liegen. Die harte Shard-Grenze kommt aus `eval_timing.shard_job_timeout_s` (Default 6 h) und wird über den Dispatch-Input `shard_timeout_minutes` gesetzt; Auto-Chain und `run_until_stop.sh` leiten ihn automatisch aus dem Szenario ab.
 
 ```bash
 # Eval-Lauf starten: läuft bis stop_recommended=true

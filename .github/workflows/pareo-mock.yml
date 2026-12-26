@@ -37,6 +37,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/pareo-mock.yml'
+      - '.github/workflows/pareo-round.yml'
   pull_request:
     paths:
       - 'src/**'
@@ -46,6 +47,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/pareo-mock.yml'
+      - '.github/workflows/pareo-round.yml'
 
 run-name: pareo-mock ${{ github.event_name == 'workflow_dispatch' && inputs.scenario || 'mock_smoke.json' }} r${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
 

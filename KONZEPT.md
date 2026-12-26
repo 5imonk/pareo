@@ -2,7 +2,7 @@
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16); Dashboard-Umstellung in `sdo-eval` steht aus. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix.
+**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo und im Dashboard-Writer umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16, §16.8). Offen in `sdo-eval`: Laufbericht, Meta-Flags in `eval.args`, Token-Dispatch. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix.
 
 ---
 
@@ -189,11 +189,11 @@ Pro **Ziel-Spalte** werden alle Seeds eines Trials auf einen Wert reduziert. Jed
 | `eval` (Default wenn Eval `--repeat-agg` setzt) | Eval liefert eine Zeile pro Trial; Pareo-Aggregator = `identity` (nur prüfen, dass eine Zeile da ist). Pareo **vertraut** der Eval-Aggregation und dreht nichts nach. |
 | `pareo` | Eval liefert pro Seed eine Zeile (oder Roh-Spalten); Pareo wendet `repeat_agg` / `repeat_agg_param` **sense-aware** an. |
 
-`validate-space`: **Warnung**, wenn `source=eval` und mindestens ein Objective `sense: min` hat — die Eval-Richtung liegt außerhalb von Pareo (aktuelles `sdo-eval`: Qualitäts-Spalten higher-is-better, `elapsed_s` typisch Mittelwert). Produktion mit gemischten Senses: Eval-Spalten prüfen oder `per_seed` + `source=pareo`, sobald das CSV das hergibt.
+`validate-space`: **Warnung**, wenn `source=eval` und mindestens ein Objective `sense: min` hat — die Eval-Richtung liegt außerhalb von Pareo (aktuelles `sdo-eval`: Qualitäts-Spalten higher-is-better, `elapsed_s` typisch Mittelwert). Produktion mit gemischten Senses: Eval-Spalten prüfen oder `per_seed` + `source=pareo`. Das `sdo-eval`-Dashboard schreibt diesen v2-Pfad bereits.
 
 **Szenario-Feld `eval.repeat_rows` (empfohlen):** `per_seed` | `aggregated` — deklariert, ob das Eval-CSV pro Seed eine Zeile liefert oder bereits eine aggregierte Zeile pro Trial. Im v2-Modus `source=pareo` bedeutet `per_seed`: jeder Seed-Subprozess liefert genau eine Zeile (§16.3). `validate-space` prüft dies statt allein auf CSV-Shape zu schließen. Fehlende Angabe im Legacy-Pfad → `validate-space`-Warnung, Fallback auf Heuristik (Zeilen pro Trial zählen); bei `source=pareo` ist `per_seed` Pflicht.
 
-**Status quo vs. Seed-Ideal:** Im `sdo-eval`-Pfad wiederholt/aggregiert das Eval Seeds intern (`--n-repeats`, `summary.csv`) und Pareo liest eine aggregierte Zeile. Pareo steuert nur seine Proposal-RNG (`scenario_seed`/`shard_seed`/`trial_seed`); Eval-Seeds stehen in `eval.args`/`fixed`. **v2-Entscheidung A (§16, Pareo-Kern umgesetzt):** Pareo übernimmt die Seed-Hoheit — ein Eval-Subprozess pro Seed (Seed per `{seed}`-Platzhalter in `eval.args`), `eval.n_repeats` = Anzahl Seeds `K`, `repeat_rows=per_seed`, sense-aware Aggregation in Pareo (`source=pareo`, `per_objective`). Variante B (ein Prozess mit expliziter Seed-Liste, z. B. `sdo-eval --seeds …` + `per_seed.csv`) bleibt optionale spätere Effizienzstufe. Details und Umsetzungsstand: §16.
+**Dashboard-Stand:** Der Writer in `sdo-eval` schreibt v2: `--seed {seed}`, `--n-repeats 1`, `repeat_rows=per_seed`, `source=pareo`. Die flache One-Shot-CSV einer Seed-Zeile ist bei `--n-repeats 1` die Score-Zeile dieses Seeds. **v2-Entscheidung A (§16):** Pareo übernimmt die Seed-Hoheit — ein Eval-Subprozess pro Seed, `eval.n_repeats` = Anzahl Seeds `K`, sense-aware Aggregation in Pareo (`source=pareo`, `per_objective`). Legacy `source=eval` bleibt für Bestandszenarien. Variante B (ein Prozess mit expliziter Seed-Liste) bleibt optionale spätere Effizienzstufe. Details: §16.
 
 `validate-space` / Szenario-Laden: **Fehler**, wenn Eval bereits aggregiert und Pareo einen anderen Aggregator als `identity` hat. Kein stilles Doppeln.
 
@@ -231,16 +231,16 @@ Suchraum-Parameter können die Laufzeit stark streuen (z. B. Fenstergröße). 
 |-------|-------------------------------|---------|
 | **Pro Trial** | `eval_timing.trial_timeout_s` | Subprozess wird beendet → `status=timeout` (§5.3); kein Pareto. Sollte **> typisches Maximum** einer Parametrisierung sein (inkl. `--n-repeats`). |
 | **Pro Shard** | `eval_timing.shard_wall_budget_s` + `trials_per_shard` | `run-shard` plant höchstens so viele Trials, dass die **Summe** unter dem Budget bleibt (bei `trials_per_shard_mode=auto`, s.u.). Rest → Job endet regulär mit partiellem `trials.csv` (kein GA-Job-Kill mitten im letzten Eval, wenn Budget eingehalten). |
-| **GA-Job** | `timeout-minutes` im Workflow **>** `shard_wall_budget_s` + Puffer | Verhindert harten Abbruch durch GitHub Actions, wenn Eval sporadisch über `trial_timeout_s` hinausläuft oder Artifact-Downloads Zeit kosten. **Regel:** `job_timeout_s ≥ shard_wall_budget_s + trial_timeout_s + job_overhead_s` (Default `job_overhead_s` im Szenario, z. B. 600). |
+| **GA-Job** | `eval_timing.shard_job_timeout_s` (Default `21600` = 6 h) → Workflow-`timeout-minutes` (`pareo-round.yml` Input `shard_timeout_minutes`, Default 360) | Verhindert harten Abbruch durch GitHub Actions, wenn Eval sporadisch über `trial_timeout_s` hinausläuft oder Artifact-Downloads Zeit kosten. **Regel:** `shard_job_timeout_s > shard_wall_budget_s + trial_timeout_s + job_overhead_s` (Default `job_overhead_s` im Szenario, z. B. 600). Auto-Chain und `scripts/run_until_stop.sh` leiten `shard_timeout_minutes = ceil(shard_job_timeout_s / 60)` aus dem Szenario ab. |
 
 **Hosted-Kappe (Entscheidung, G16):** GitHub-hosted Jobs enden nach **6 h** ([Actions limits](https://docs.github.com/en/actions/reference/limits)); Larger Runners eingeschlossen. `GITHUB_TOKEN` auf hosted Runnern gilt ebenfalls 6 h. Self-hosted: bis 5 Tage.
 
 | `runner_class` | Harte Regel v1 |
 |----------------|----------------|
-| `hosted` (Default) | `shard_wall_budget_s + job_overhead_s + trial_timeout_s` **< 6 h**. Richtwert: `shard_wall_budget_s` ≤ **5 h**, Workflow-`timeout-minutes` **330–350** (wie `sdo-eval`: CSV/Artifact vor dem Kill schreiben). |
-| `self_hosted` | Slow-Fenster **6–24 h** erlaubt; `timeout-minutes` an das Self-hosted-Limit anpassen. |
+| `hosted` (Default) | `shard_wall_budget_s + job_overhead_s + trial_timeout_s` **< 6 h** und `shard_job_timeout_s ≤ 6 h`. Richtwert: `shard_wall_budget_s` ≤ **5 h**, Workflow-`timeout-minutes` **330–350** (wie `sdo-eval`: CSV/Artifact vor dem Kill schreiben). |
+| `self_hosted` | Slow-Fenster **6–24 h** erlaubt, sofern `shard_job_timeout_s` entsprechend gesetzt ist (bis 5 Tage = GitHub-Actions-Limit); `shard_timeout_minutes` wird aus dem Szenario abgeleitet. Der Referenz-Workflow bleibt bis zur Einrichtung eigener Runner auf `runs-on: ubuntu-latest`; dann `runs-on` und `shard_job_timeout_s` gemeinsam umstellen. |
 
-`validate-space` (v1): **Warnung**, wenn `trials_per_shard × trial_elapsed_upper_s` (oder `× expected_trial_elapsed_s` bei fehlendem Upper) **>** `shard_wall_budget_s`; **Fehler**, wenn `trial_timeout_s` **>** `shard_wall_budget_s` oder `trial_timeout_s` fehlt und weder `trial_elapsed_upper_s` noch Profil gesetzt ist. **Fehler** bei `runner_class=hosted`, wenn die Hosted-Kappe gerissen wird.
+`validate-space` (v1): **Warnung**, wenn `trials_per_shard × trial_elapsed_upper_s` (oder `× expected_trial_elapsed_s` bei fehlendem Upper) **>** `shard_wall_budget_s`; **Fehler**, wenn `trial_timeout_s` **>** `shard_wall_budget_s` oder `trial_timeout_s` fehlt und weder `trial_elapsed_upper_s` noch Profil gesetzt ist. **Fehler**, wenn `shard_wall_budget_s + job_overhead_s + trial_timeout_s ≥ shard_job_timeout_s`, `shard_job_timeout_s ≤ 0` oder **> 5 Tage**, bei `runner_class=hosted` wenn die Hosted-Kappe (6 h) oder `shard_job_timeout_s > 6 h` gerissen wird.
 
 #### Szenario-Block `eval_timing` (Skizze)
 
@@ -259,6 +259,7 @@ eval_timing:
 
   shard_wall_budget_s: 14400       # 4h; hosted: ≤ 5h Richtwert, Summe mit Overhead/Timeout < 6h
   job_overhead_s: 600              # Download/Upload, nicht Eval
+  shard_job_timeout_s: 21600       # 6h Default; Workflow-timeout-minutes = ceil(s/60); hosted ≤ 6h
 
   trials_per_shard: 500            # bei mode=fixed
   trials_per_shard_mode: fixed | auto
@@ -772,7 +773,7 @@ Ohne `actions: read` scheitert der Download aus einem anderen Run. Der Merge-Job
 
 **Stopp sichtbar:** Merge schreibt `stop_recommended` (bool) und `stop_reasons[]` nach `merge_meta.json` und stdout. Checkliste: bei `true` keine Folgerunde ohne explizites Override.
 
-**Auto-Chain (G23, §16.9):** `pareo-round.yml` nimmt `auto_chain` (Default `true`) und `chain_max_rounds` (Default `50`). Nach Artifact-Upload dispatcht der Merge-Job die Folgerunde nur wenn `auto_chain=true`, alle Shards erfolgreich waren, `stop_recommended=false` und `round_index + 1 < chain_max_rounds`. Weitergegeben werden dieselben Refs plus `prior_workflow_run_id=<aktueller Run>`. `chain_max_rounds=50` erlaubt die Runden 0 bis 49. Fachlicher Stopp bleibt `stop.max_rounds` im Szenario. Concurrency `pareo-<scenario>` mit `queue: max` lässt die Folgerunde warten, bis der aktuelle Run fertig ist. `GITHUB_TOKEN` reicht; die Workflow-Datei muss auf dem Default-Branch liegen, und die Repo-Einstellung muss `actions: write` zulassen.
+**Auto-Chain (G23, §16.9):** `pareo-round.yml` nimmt `auto_chain` (Default `true`) und `chain_max_rounds` (Default `50`). Nach Artifact-Upload dispatcht der Merge-Job die Folgerunde nur wenn `auto_chain=true`, alle Shards erfolgreich waren, `stop_recommended=false` und `round_index + 1 < chain_max_rounds`. Weitergegeben werden dieselben Refs plus `prior_workflow_run_id=<aktueller Run>` und `shard_timeout_minutes` (aus `eval_timing.shard_job_timeout_s` des Szenarios abgeleitet). `chain_max_rounds=50` erlaubt die Runden 0 bis 49. Fachlicher Stopp bleibt `stop.max_rounds` im Szenario. Concurrency `pareo-<scenario>` mit `queue: max` lässt die Folgerunde warten, bis der aktuelle Run fertig ist. `GITHUB_TOKEN` reicht; die Workflow-Datei muss auf dem Default-Branch liegen, und die Repo-Einstellung muss `actions: write` zulassen.
 
 **Run until stop (v1.1, G23):** `scripts/run_until_stop.sh <scenario> [--ref REF] [--start-round K] [--prior-run-id ID] [--max-rounds N]` bleibt Fallback für externe Steuerung, Fortsetzen und Repos ohne `actions: write`. Jeder Dispatch setzt `auto_chain=false`, sonst startet der Workflow parallel eine zweite Kette. Das Script ermittelt die neue Run-ID, wartet mit `gh run watch --exit-status`, lädt `pareo-state-round-<k>` und liest `merge_meta.json`. Bei `stop_recommended=false` startet es Runde `k+1` mit `prior_workflow_run_id=<run-id>`; bei `true` endet es (Fortsetzen nur mit `--ignore-stop`). Fehlgeschlagener Run oder fehlendes Artifact → Abbruch. Der betreuende Host muss während des Laufs erreichbar bleiben.
 
@@ -805,28 +806,35 @@ Dieser Start reicht bis `stop_recommended=true`, weil `auto_chain` Default `true
 
 ## 11. Dashboard / Maske
 
-Vorhanden in `sdo-eval` unter `#pareo` (Evaluation-Modus). Remote-only. Play schreibt ein One-shot-Szenario nach `pareo/ci/scenarios/<name>.json`. Commands-Dialog ohne Secrets; das Dashboard ruft `gh` nicht auf.
+Vorhanden in `sdo-eval` unter `#pareo` (Evaluation-Modus). Remote-only. Play schreibt ein One-shot-Szenario nach `pareo/ci/scenarios/<name>.json`. Commands-Dialog ohne Secrets. **Heute** ruft das Dashboard `gh` nicht auf. Ziel: mit Token in den Settings darf das Dashboard dispatchen; ohne Token bleibt Copy-Paste.
 
 One-shot-Vertrag gegen `sdostream-clust-eval`:
 
 - `--flat-summary`, genau ein `--file`, kein `--search` / `--experiment` / `--glob`
-- `eval.csv=summary.csv`, zwei Spalten = die Objective-Namen
-- `repeat_rows=aggregated`, `repeat_aggregation.source=eval`, `repeat_agg=identity`
+- `eval.csv=summary.csv`, zwei Spalten = die Objective-Namen. Später darf die Datei `scores.csv` heißen, sobald Pareo `eval.csv` darauf zeigt
+- v2: `--seed {seed}`, `--n-repeats 1`, `eval.n_repeats=K`, `eval.seed_base`, `repeat_rows=per_seed`, `repeat_aggregation.source=pareo`
+- Qualitätsziele: `penalized-median` mit Parameter `0.0`; `elapsed_s`: `mean`. Die Palette steht in `sdo-eval/docs/aggregation.md`
 - `--compute-ts false`, außer ein Objective braucht `ts`
 - Platzhalter `__EVAL_BINARY__` / `__DATA_DIR__`; der Workflow `pareo-round.yml` ersetzt sie
+- Legacy `source=eval` bleibt für alte Szenarien ladbar
+
+Jede Seed-CSV hat genau eine Score-Zeile. Der verschachtelte Eval-Report liegt unter dem Trial. Zielartefakt: dieselbe `run.json` plus Score-Tabelle, damit der Bericht den Eval-Lauf über die Run-ID öffnet. `archive.csv` allein reicht dafür nicht.
 
 Maske:
 
 - Zwei KPI-Selects + `max`/`min`; `objectives[0]` ist die Tie-Break-Präferenz (Default `h_ami` max, `elapsed_s` min)
 - Erlaubte Dashboard-Objectives: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie die Hyperparameter-Spalten `target_sampling_rate` (Label `rate`) und `k`. Sense-Default für `k` und `rate`: `min`
 - Ein Hyperparameter-Objective muss in der Maske zusätzlich `search` sein; sonst lehnt Play ab. Die Prüfung gehört nach `sdo-eval`. Der Pareo-Kern bleibt namensunabhängig und liest nur die deklarierten CSV-Spalten
-- `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste
-- v1.1-Felder im One-shot: `sampler` (`lhs` Default / `sobol` / `nsga2` / `auto`), `sampler_threshold` (Default 32), optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`); manuelles `pareto.epsilon` bleibt Fallback. `eval.invocation` wird nicht mehr verlangt und als Altschema ignoriert.
+- `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste, `seed_base`, `n_repeats`
+- v1.1-Felder im One-shot: `sampler` (`lhs` Default / `sobol` / `nsga2` / `auto`), `sampler_threshold` (Default 32), optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`); manuelles `pareto.epsilon` bleibt Fallback. `eval.invocation` wird nicht geschrieben
 - Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`
-- Suchraum: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**
+- Suchraum heute: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**. `log_int` erlaubt jede ganze Zahl in `[lo, hi]`. Zielmaske: Add-Liste statt Stern, feste Werte im Param-Editor
 - Feste Hyperparameter als `role: fixed` in `space.specs`
+- Offen: Trial-Schalter, die nicht Suchdimension sind, nach `eval.args` schreiben, mindestens `weighted_sampling`, `weighted_observe`, `sample_repair`, Ratio-Aggregatoren, Batch, Fenster und Label-Flags. Sonst bleibt `--weighted-observe` beim Eval-Default `false`
 
-Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0` startet die Auto-Chain; Einzelrunde mit `-f auto_chain=false`; manuelles Fortsetzen mit `round_index=<k+1>` und `prior_workflow_run_id`; Pull mit `scripts/pull_ci.sh`. Der Commands-Dialog in `sdo-eval` beschreibt denselben Kettenstart.
+Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0` startet die Auto-Chain; Einzelrunde mit `-f auto_chain=false`; manuelles Fortsetzen mit `round_index=<k+1>` und `prior_workflow_run_id`; Pull mit `scripts/pull_ci.sh`. Der Commands-Dialog in `sdo-eval` beschreibt denselben Kettenstart. Das Szenario muss committed und gepusht sein. Dasselbe Szenario startet nicht parallel zu einer laufenden Kette.
+
+Bericht, Ziel in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stoppgründen, Timeout-/Fail-Anteil und Regionen pro Runde. Ein Trial öffnet den Eval-Lauf. Ein Front-Punkt wird Preset.
 
 ---
 
@@ -880,7 +888,7 @@ Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0` startet di
 | `invalid_params` | Resample mit Cap 32, analog Dedup; Slot bleibt geplant |
 | HV-Bounds | `fixed_after_round` ohne Clip; `hv_bounds_exceeded`-Warnung |
 | `param_hash` | Version + Fingerprint + fixed + search + `eval_identity` |
-| Eval-CSV | Szenario deklariert Datei+Spalten; Default `summary.csv` / aggregated; Probe optional |
+| Eval-CSV | Szenario deklariert Datei+Spalten; Dashboard-Default `summary.csv` mit `per_seed` und `source=pareo`; Probe optional |
 | Zeit-Stopp | `compute_budget_s` = Summe Trial-`elapsed_s`; optional `wall_budget_s` |
 
 ---
@@ -1021,7 +1029,7 @@ Protokoll (Mock, `ε = 0`, feste Seeds, gleiches Eval-Budget):
 | Niedrig | G13 | Auto-Rollback nur mit explizitem Operator-Genehmigung |
 | Niedrig | G12 | Artefakt-Suche über API über mehrere Runs/Branches (Zusatz zu festem `scenario_slug`-Slot) |
 | Niedrig | G26 | geschlossen: kein Schema/Guard; Eval-Interna liegen beim Anwender, Vertrag nur zwei CSV-Zielspalten |
-| Hoch | v2-Seeds (§16) | **Entscheidung A umgesetzt (Pareo-Kern):** Seed-Hoheit bei Pareo, `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`; Dashboard-Umstellung in `sdo-eval` offen |
+| Hoch | v2-Seeds (§16) | **Entscheidung A umgesetzt:** Pareo-Kern und Dashboard-Writer. `{seed}`, K Subprozesse, `source=pareo` + `per_objective`. Offen in `sdo-eval`: Bericht, Meta-Flags, Token-Dispatch |
 | Mittel | v2-Multi-Round (§16.9) | Auto-Chain umgesetzt: ein Workflow-Run pro Runde, Merge dispatcht die Folgerunde; Single-Job-Loop bleibt optional und ohne Shard-Matrix |
 | Mittel | v2-G4/`split` (§16.10) | Kategorien↔Region, `split`-Operator |
 | Niedrig | v2-G17/G18/G12/G25 | probabilistische Front (Widerspruch §7.1 klären), Multi-Fidelity, Multi-Run-Artefaktsuche, Docker optional |
@@ -1103,7 +1111,7 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 
 - **G26 geschlossen (kein Pareo-Gap):** Pareo ist auf **beliebige Evals** anwendbar. Vertrag ist nur: das konfigurierte Binary wird pro Trial mit der aufgelösten Parametrisierung gestartet und schreibt eine CSV mit den zwei deklarierten Objective-Spalten. Ob das Eval intern sucht, mehrere Seeds mittelt oder eine unsinnige Kennzahl liefert, ist Verantwortung des Anwenders; Pareo fängt das nicht ab und prüft keine Eval-Argumente auf Suchmodi. „Ein Trial = ein Pareo-Subprozessaufruf" ist die mechanische Struktur, keine Garantie über das Verhalten innerhalb des Evals.
 - **Frühere v1.1-Prüfung entfernt:** `eval.invocation` (`mode`, `calls_per_trial`, `forbidden_args`) und `eval.forbidden_args` sind kein Szenario-Schema mehr. Alte Szenarien/Dashboard-Ausgaben mit diesen Feldern bleiben ladbar; die Felder werden ignoriert.
-- **Status quo Seeds/Aggregation:** Pareo steuert `scenario_seed`/`shard_seed`/`trial_seed` nur für Sampling/Proposal-RNG. Im `sdo-eval`-Pfad stehen Eval-Seeds/Wiederholungen weiterhin in `eval.args` (z. B. `--seed 0 --n-repeats 5`); das Eval liefert typischerweise eine aggregierte Zeile (`summary.csv`). Pareo kann alternativ Per-Seed-Zeilen + eigene Aggregation lesen (`source=pareo`), ist aber nicht die aktuelle Dashboard-Voreinstellung. **v2 (Entscheidung A, §16):** Pareo kontrolliert die Modell-Seeds pro Einzellauf (`{seed}` in `eval.args`, `eval.n_repeats` = K) und aggregiert pro Seed gelieferte Zeilen selbst sense-aware; `source=eval` bleibt als Legacy-/Blackbox-Pfad bestehen. Das ist v2, nicht Teil von G26.
+- **Dashboard-Stand Seeds/Aggregation:** Der Writer in `sdo-eval` schreibt v2: `{seed}` in `eval.args`, `--n-repeats 1`, `eval.n_repeats=K`, `repeat_rows=per_seed`, `source=pareo`. Legacy `source=eval` bleibt für Bestandszenarien. **v2 (Entscheidung A, §16):** Pareo kontrolliert die Modell-Seeds pro Einzellauf und aggregiert die Seed-Zeilen selbst sense-aware. Das ist v2, nicht Teil von G26.
 - **Was Pareo trotzdem prüft:** Nur die deklarierte Schnittstelle — Schema, Hash-Felder, Timing, Objective-Namen gegen `eval.csv_columns`, CSV-Existenz und auswertbare Zielwerte. Ist `dataset.rel_path` gesetzt und kein Mock aktiv, müssen `validate-space` und `run-shard` die Datei unter `--data-dir` finden. `validate-space` prüft **keine** Eval-Args und warnt nicht über eine fehlende `eval.invocation`. Optional fährt `validate-space --probe` einen Mini-Eval; ohne Probe: fehlende Spalte im ersten Shard → `eval_error` / `invalid_metric`; `validate-space` warnt, wenn `eval.csv_columns` fehlt.
 - **Zielspalten:** beide `objectives` verschieden, `sense ∈ {min, max}`. Deklarierte Spalten müssen die Objective-Namen enthalten.
 - **Nicht-auswertbare KPI-Werte:** NaN, Inf oder fehlende Zielwerte bei Exit 0 → `status=invalid_metric` (kein Pareto/HV-Eintrag), Grund in `error_reason`. Kein Ersatzwert, kein stilles Ignorieren.
@@ -1149,7 +1157,7 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 
 **Warum A als erster v2-Schritt:** generisch für beliebige Evals (kein Sondervertrag für `sdo-eval`), keine Änderung an der Eval-Ausgabe nötig, Seed-Politik und Aggregation sind vollständig in Pareo reproduzierbar und hashbar. Preis: `K` Prozessstarts inkl. Laden/Report pro Seed. Das ist akzeptiert; bei sehr schnellen Evals kann später **Variante B** (ein Prozess mit expliziter Seed-Liste, z. B. `sdo-eval --seeds 11,23,47` + `per_seed.csv`) als optionale Effizienzstufe ergänzt werden. B ist **kein** Bestandteil des ersten v2-Schnitts.
 
-**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Auto-Chain in Actions ist umgesetzt (§16.9). Die Dashboard-Commands in `sdo-eval` beschreiben den Kettenstart. Offen bleibt die v2-Szenario-Umstellung (§16.8), falls das Dashboard dort noch Legacy schreibt.
+**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Auto-Chain in Actions ist umgesetzt (§16.9). Der Dashboard-Writer in `sdo-eval` schreibt v2 (§16.8). Offen bleiben Laufbericht, Meta-Flags in `eval.args` und Token-Dispatch.
 
 ### 16.1 Schema: Seed-Übergabe und Anzahl Seeds
 
@@ -1281,12 +1289,12 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 
 ### 16.8 Dashboard v2 (`sdo-eval`, `#pareo`)
 
-**Status:** offen — das Dashboard schreibt derzeit noch Legacy-Szenarien (`source=eval`, `repeat_rows=aggregated`, `eval.invocation`). Die v2-Umstellung erfolgt in `sdo-eval`.
+**Status:** Writer umgesetzt. Neue Szenarien aus dem Dashboard sind v2: `eval.args` mit `--seed {seed}` und `--n-repeats 1`, `eval.n_repeats=K`, `eval.seed_base`, `eval.repeat_rows=per_seed`, `repeat_aggregation.source=pareo`, `per_objective` (Qualität `penalized-median` mit Parameter `0.0`, `elapsed_s` → `mean`). Kein `eval.invocation`-Feld. `eval.csv` bleibt `summary.csv`.
 
-- Neue Dashboard-Szenarien schreiben den v2-Modus: `eval.args` mit `--seed {seed}` (bei `sdo-eval` ggf. explizit `--n-repeats 1`), `eval.n_repeats=K`, `eval.seed_base=0`, `eval.repeat_rows=per_seed`, `repeat_aggregation.source=pareo`, `per_objective` (Qualität `penalized-median` mit Parameter `0.0` bzw. `median`, `elapsed_s` → `mean`). Kein `eval.invocation`-Feld.
-- **Parität:** Qualitäts-KPIs bleiben Median über Seeds, `elapsed_s` bleibt Mittel — identisch zur heutigen `sdo-eval`-`summary.csv`-Semantik, nur die Aggregation liegt jetzt in Pareo.
-- **Legacy:** `source=eval` bleibt als Auswahl/Bestandsmodus unterstützt; das alte `eval.invocation`-Schreiben im Dashboard kann im Zuge der v2-Umstellung entfallen (Legacy-Szenarien werden weiter ignoriert/geladen, siehe §14.6).
+- **Parität:** Qualitäts-KPIs bleiben Median über Seeds, `elapsed_s` bleibt Mittel — identisch zur heutigen `sdo-eval`-`summary.csv`-Semantik bei `--n-repeats 1` je Seed, nur die Aggregation über `K` liegt in Pareo.
+- **Legacy:** `source=eval` bleibt für Bestandszenarien ladbar.
 - Szenario-Slot bleibt unverändert. Der Copy-paste-Aufruf mit `round_index=0` startet die Auto-Chain (§16.9); Einzelrunde braucht `-f auto_chain=false`.
+- **Offen in `sdo-eval`:** Laufbericht mit Drilldown über die Run-ID; Trial-Schalter als feste Werte in `eval.args`; optionaler `gh`-Dispatch mit Token aus den Settings. `log_int` blockiert das Dashboard nicht.
 
 ### 16.9 Mehrere Runden innerhalb eines GitHub-Actions-Runs
 
@@ -1314,6 +1322,6 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 | **Per-Dataset-Fronten** | Kumulative Front mischt derzeit Datensätze über `dataset_fingerprint` hinweg. v2-Option: explizite Pro-Dataset-Archive/Fronten oder getrennte Läufe; Default bleibt global, solange Anwender Datasets trennen. |
 | **G12 Multi-Run-Artefaktsuche** | Niedrige Prio: Archivsuche über mehrere Runs/Branches per API; v1.1 fester `scenario_slug`-Slot reicht. |
 | **G25 Docker-Image** | Optionale Betriebsstufe; Toolchain-Cache ist umgesetzt. |
-| **Dashboard-Legacy-Cleanup** | `sdo-eval` schreibt noch Legacy-`eval.invocation`; kann bei v2-Umstellung entfernt werden (Pareo ignoriert die Felder bereits). |
+| **Dashboard-Legacy-Cleanup** | Der Writer schreibt kein `eval.invocation` mehr. Pareo ignoriert das Feld in alten Szenarien weiter. |
 
-**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) erledigt, Dashboard-Umstellung (§16.8) offen; (2) G4 + `split`; (3) G13; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Auto-Chain (§16.9 A) ist umgesetzt; der Single-Job-Loop (§16.9 B) bleibt optional.
+**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) und Dashboard-Writer (§16.8) erledigt; (2) G4 + `split`; (3) G13; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Auto-Chain (§16.9 A) ist umgesetzt; der Single-Job-Loop (§16.9 B) bleibt optional. Bericht, Meta-Flags und Token-Dispatch bleiben Aufgaben in `sdo-eval`.

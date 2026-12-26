@@ -43,6 +43,10 @@ on:
         description: Sicherheitskappe; hoechstens so viele Runden ab Index 0
         required: false
         default: "50"
+      shard_timeout_minutes:
+        description: Harte Job-Obergrenze der Shards in Minuten (Default 360 = 6h; passend zu eval_timing.shard_job_timeout_s)
+        required: false
+        default: "360"
 
 run-name: pareo ${{ inputs.scenario }} r${{ inputs.round_index }}
 
@@ -340,7 +344,7 @@ jobs:
   shard:
     needs: [build-eval-toolchain, build-pareo, prepare-data, plan]
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: ${{ fromJSON(inputs.shard_timeout_minutes) }}
     strategy:
       fail-fast: false
       matrix:
@@ -527,8 +531,10 @@ jobs:
           WORKFLOW_REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          timeout_s=$(python3 -c 'import json, os; s=json.load(open("ci/scenarios/"+os.environ["SCENARIO"])); print(s.get("eval_timing", {}).get("shard_job_timeout_s", 21600))')
+          SHARD_TIMEOUT_MINUTES=$(python3 -c 'import math, sys; print(max(1, math.ceil(float(sys.argv[1]) / 60.0)))' "${timeout_s}")
           next_round=$((ROUND + 1))
-          resume="gh workflow run pareo-round.yml --repo ${GITHUB_REPOSITORY} --ref ${WORKFLOW_REF} -f scenario=${SCENARIO} -f round_index=${next_round} -f prior_workflow_run_id=${GITHUB_RUN_ID} -f archive_fallback=${ARCHIVE_FALLBACK} -f sdo_eval_ref=${SDO_EVAL_REF} -f sdo_ref=${SDO_REF} -f mtree_ref=${MTREE_REF} -f data_ref=${DATA_REF} -f auto_chain=${AUTO_CHAIN} -f chain_max_rounds=${CHAIN_MAX_ROUNDS}"
+          resume="gh workflow run pareo-round.yml --repo ${GITHUB_REPOSITORY} --ref ${WORKFLOW_REF} -f scenario=${SCENARIO} -f round_index=${next_round} -f prior_workflow_run_id=${GITHUB_RUN_ID} -f archive_fallback=${ARCHIVE_FALLBACK} -f sdo_eval_ref=${SDO_EVAL_REF} -f sdo_ref=${SDO_REF} -f mtree_ref=${MTREE_REF} -f data_ref=${DATA_REF} -f auto_chain=${AUTO_CHAIN} -f chain_max_rounds=${CHAIN_MAX_ROUNDS} -f shard_timeout_minutes=${SHARD_TIMEOUT_MINUTES}"
           if [[ "${AUTO_CHAIN}" != "true" ]]; then
             echo "auto_chain=${AUTO_CHAIN}: keine Folgerunde. Einzelrunde beendet."
             echo "Fortsetzen: ${resume}"
@@ -570,7 +576,8 @@ jobs:
               -f "mtree_ref=${MTREE_REF}" \
               -f "data_ref=${DATA_REF}" \
               -f "auto_chain=${AUTO_CHAIN}" \
-              -f "chain_max_rounds=${CHAIN_MAX_ROUNDS}"; then
+              -f "chain_max_rounds=${CHAIN_MAX_ROUNDS}" \
+              -f "shard_timeout_minutes=${SHARD_TIMEOUT_MINUTES}"; then
               echo "Folgerunde ${next_round} dispatcht"
               exit 0
             fi
