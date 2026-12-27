@@ -50,25 +50,25 @@
         "name": "neutral_ratio",
         "role": "fixed",
         "mode": "fixed",
-        "value": 1.0
+        "value": 0.5
       },
       {
         "name": "max_weight",
         "role": "fixed",
         "mode": "fixed",
-        "value": 2.0
+        "value": 5.0
       },
       {
         "name": "observe_neutral_ratio",
         "role": "fixed",
         "mode": "fixed",
-        "value": 1.0
+        "value": 0.5
       },
       {
         "name": "observe_max_weight",
         "role": "fixed",
         "mode": "fixed",
-        "value": 2.0
+        "value": 5.0
       },
       {
         "name": "t",
@@ -94,9 +94,11 @@
       },
       {
         "name": "outlier_ref_ratio",
-        "role": "fixed",
-        "mode": "fixed",
-        "value": 5.0
+        "role": "search",
+        "lo": 2.0,
+        "hi": 25.0,
+        "mode": "log_range",
+        "log_base": 2
       },
       {
         "name": "chi",
@@ -158,7 +160,7 @@
       "--weighted-sampling",
       "true",
       "--weighted-observe",
-      "false",
+      "true",
       "--label-outliers",
       "true",
       "--batch-mode",
