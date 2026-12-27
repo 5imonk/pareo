@@ -294,7 +294,7 @@ Der Referenz-Workflow patcht das Szenario vor Plan/Shard/Merge: `eval.binary` au
 
 ### Wrapper `scripts/run_until_stop.sh`
 
-`run_until_stop.sh <scenario>` dispatcht `pareo-round.yml` pro Runde, wartet auf den Merge und stoppt bei `stop_recommended=true`; jeder Dispatch setzt `auto_chain=false`, damit der Workflow keine parallele Kette startet. Optionen: `--repo OWNER/REPO` (Default `$PAREO_REPO` oder `5imonk/pareo`), `--ref` (Default aktueller Branch), `--start-round N` (0), `--prior-run-id ID`, `--max-rounds N` (50, ≥1), `--workflow NAME` (`pareo-round.yml`), `--poll-seconds N` (5, ≥1), `--ignore-stop` (bei `stop_recommended=true` weiterlaufen), `--dry-run` (nur geplante Befehle, kein `gh`). Für `pareo-round`-Workflows leitet es `shard_timeout_minutes = ceil(eval_timing.shard_job_timeout_s/60)` aus dem Szenario ab (Fallback 21600 s). Bei fehlgeschlagenem Run, fehlendem State-Artifact oder fehlendem `merge_meta.json` bricht es ab; wird `--max-rounds` ohne Stopp erreicht, endet es mit Exit 2. `scripts/pull_ci.sh <run-id> [round-index]` lädt `pareo-state-round-<k>` nach `out/remote/<run-id>/` und druckt die Merge-Zusammenfassung, falls vorhanden.
+`run_until_stop.sh <scenario>` dispatcht `pareo-round.yml` pro Runde, wartet auf den Merge und stoppt bei `stop_recommended=true`; jeder Dispatch setzt `auto_chain=false`, damit der Workflow keine parallele Kette startet. Optionen: `--repo OWNER/REPO` (Default `$PAREO_REPO` oder `5imonk/pareo`), `--ref` (Default aktueller Branch), `--start-round N` (0), `--prior-run-id ID`, `--max-rounds N` (50, ≥1), `--workflow NAME` (`pareo-round.yml`), `--poll-seconds N` (5, ≥1), `--ignore-stop` (bei `stop_recommended=true` weiterlaufen), `--dry-run` (nur geplante Befehle, kein `gh`). Für `pareo-round`-Workflows leitet es `shard_timeout_minutes = ceil(eval_timing.shard_job_timeout_s/60)` aus dem Szenario ab (Fallback 21600 s). Bei fehlgeschlagenem Run, fehlendem State-Artifact oder fehlendem `merge_meta.json` bricht es ab; wird `--max-rounds` ohne Stopp erreicht, endet es mit Exit 2. `scripts/pull_ci.sh <run-id> [round-index]` lädt `pareo-state-round-<k>` nach `out/remote/<run-id>/` und druckt die Merge-Zusammenfassung, falls vorhanden. Der gezogene State enthält den CSV/JSON-Vertrag, keine Seed-Reports. `scripts/ci_stage_artifacts.py` staged Plan-, Shard- und State-Uploads auf genau diese Vertragsdateien.
 
 ## 11. Artefakt-Dateien
 
@@ -322,7 +322,7 @@ out/
             └── seed-<s>/<eval.csv> # source=pareo: CSV je Seed-Subprozess
 ```
 
-`<eval.csv>` ist der Wert von `eval.csv` (Default `summary.csv`). Merge schreibt nach erfolgreichem Einlesen aller vorhandenen Shards `global/*` und `round-<k>/*`; `next_regions.json` wird von `plan-round` der Folgerunde gelesen. Bei `recover-from-archive` werden Regionen aus `global/archive.csv` (FPS auf Archivpunkten, neue Lineage/Explore) neu aufgebaut; `merge_meta.recovered_state=true`, `recovered_from="archive"`; `archive_meta.json` und optional `hv_scale_bounds.json` genügen für die Archiv-Rekonstruktion.
+`<eval.csv>` ist der Wert von `eval.csv` (Default `summary.csv`). Merge schreibt nach erfolgreichem Einlesen aller vorhandenen Shards `global/*` und `round-<k>/*`; `next_regions.json` wird von `plan-round` der Folgerunde gelesen. Der lokale `out/`-Baum und der Runner behalten die Seed-Reports unter `trial-<t>/`. CI-Artefakte tragen diese Reports nicht: `scripts/ci_stage_artifacts.py` kopiert vor dem Upload nur die Vertragsdateien. Bei `recover-from-archive` werden Regionen aus `global/archive.csv` (FPS auf Archivpunkten, neue Lineage/Explore) neu aufgebaut; `merge_meta.recovered_state=true`, `recovered_from="archive"`; `archive_meta.json` und optional `hv_scale_bounds.json` genügen für die Archiv-Rekonstruktion.
 
 ### CSV-Spalten
 
@@ -355,9 +355,9 @@ out/
 
 | Artefakt | Inhalt | Retention im Referenz-Workflow |
 |----------|--------|-------------------------------|
-| `pareo-plan-<k>` | `out` des Plan-Jobs (enthält `plan.json`) | 14 Tage |
-| `trials-round-<k>-shard-<i>` | `out/round-<k>/shard-<i>/` | 14 Tage |
-| `pareo-state-round-<k>` | `out/global/` + `out/round-<k>/` (inkl. `next_regions.json`, `regions.csv`, `merge_meta.json`) | 30 Tage |
+| `pareo-plan-<k>` | `round-<k>/plan.json`; bei `k>0` zusätzlich `global/` (`archive.csv`, `archive_meta.json`, optional `pareto_front_latest.csv` und `hv_scale_bounds.json`) | 14 Tage |
+| `trials-round-<k>-shard-<i>` | nur `trials.csv` und `shard_meta.json` | 14 Tage |
+| `pareo-state-round-<k>` | `global/` plus Runden-CSVs/JSONs (`plan.json`, `trials.csv`, `regions.csv`, `next_regions.json`, `merge_meta.json`, `pareto_front_delta.csv`) und je Shard nur `trials.csv`/`shard_meta.json`; keine `trial-*`-Bäume | 30 Tage |
 | `pareo-archive-<scenario_slug>` | `archive.csv`, `archive_meta.json`, optional `hv_scale_bounds.json` | 90 Tage |
 | `pareo-<sha>` | gebautes `pareo`-Binary | 14 Tage |
 | `pareo-data-<data_sha>` | nur benötigte Cut-Dateien für `external/…` | 14 Tage |

@@ -722,9 +722,9 @@ Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15
 | `build-eval-toolchain` | Toolchain-SHAs auflösen, `dist/` per `actions/cache` (`eval-toolchain-v1-<os>-<arch>-<cache_key>`) laden; nur bei Miss Checkout `sdo-eval`, `sdo`, `mtree` + Release-Build; Upload Artifact **`eval-toolchain-<cache_key>`** |
 | `build-pareo` | Checkout **dieses** Repo; `cargo build --release`; Upload **`pareo-<pareo_sha>`** |
 | `prepare-data` | `sdo-data` auschecken; committed Cuts prüfen; bei `external/…` Provider aus `manifest.toml` auflösen, Cuts cachen/fetchen und nur die benötigten Dateien als **`pareo-data-<data_sha>`** hochladen |
-| `plan` | State laden, Dataset-Datei prüfen, **`pareo plan-round`**; Artifact `pareo-plan-<k>` |
-| `shard` | Download von `pareo`, Toolchain, Plan und ggf. Cut-Artifact + Lauf **`pareo run-shard`** (Eval dominiert Laufzeit). Job-`timeout-minutes` **>** Szenario `shard_wall_budget_s` + Puffer (§5.4). |
-| `merge` | Shard-CSVs, **`pareo merge-round`**; Upload `pareo-state-round-<k>` **und** `pareo-archive-<scenario_slug>` (G12, §10.2) |
+| `plan` | State laden, Dataset-Datei prüfen, **`pareo plan-round`**; schlankes Artifact `pareo-plan-<k>` (`plan.json`, bei k>0 plus `global/`) |
+| `shard` | Download von `pareo`, Toolchain, Plan und ggf. Cut-Artifact + Lauf **`pareo run-shard`** (Eval dominiert Laufzeit). Upload nur `trials.csv` und `shard_meta.json`. Job-`timeout-minutes` **>** Szenario `shard_wall_budget_s` + Puffer (§5.4). |
+| `merge` | Shard-CSVs, **`pareo merge-round`**; Upload des schlanken `pareo-state-round-<k>` **und** `pareo-archive-<scenario_slug>` (G12, §10.2) |
 
 `cache_key` für Eval: Hash aus den eingecheckten Git-SHAs (und ggf. Rust-Toolchain) von `sdo-eval`, `sdo`, `mtree` — Rebuild nur bei Dependency-Wechsel. **v1.1 (G25):** `actions/cache` auf dem Build-Job speichert `dist/` unter dem versionierten Key `eval-toolchain-v1-<os>-<arch>-<cache_key>`; bei Cache-Hit entfallen Cross-Repo-Checkouts und Release-Build, das Artifact bleibt die Schnittstelle für Shards.
 
@@ -748,7 +748,7 @@ Analog `sdo-eval/.github/workflows/eval.yml`, aber **kein Build pro Shard** (G15
 
 | Artefakt | Inhalt (min.) | Retention (Richtwert) |
 |----------|----------------|------------------------|
-| `pareo-state-round-<k>` | `global/`, `round-<k>/` inkl. `next_regions.json`, `regions.csv`, Stammbaum | 14–30 Tage |
+| `pareo-state-round-<k>` | `global/` plus Runden-CSVs/JSONs und je Shard nur `trials.csv`/`shard_meta.json`; keine Seed-Reports | 14–30 Tage |
 | **`pareo-archive-<scenario_slug>`** | `archive.csv` (= `global/archive.csv`), `archive_meta.json` (`space_version`, `dataset_fingerprint`, `last_round_index`, `scenario_slug`, `hv_bounds_min`/`hv_bounds_max`) sowie bei `hv_scale=fixed_after_round` die Sidecar-Datei `hv_scale_bounds.json` | `retention-days` setzen; **private** bis Policy-Max (oft 90, max. 400); **public max. 90 Tage**. Artifact ist keine Langzeitablage. Fehlt die Sidecar nach einem Archiv-Fallback, rekonstruiert Merge die festen HV-Bounds aus `archive_meta.json`. |
 
 Jeder erfolgreiche **Merge** aktualisiert **beide** Artefakte. Das Archiv-Artefakt überschreibt den vorherigen Stand **dieses** `scenario_slug` (ein Slot pro Szenario im Repo).
@@ -820,7 +820,7 @@ One-shot-Vertrag gegen `sdostream-clust-eval`:
 - Platzhalter `__EVAL_BINARY__` / `__DATA_DIR__`; der Workflow `pareo-round.yml` ersetzt sie
 - Legacy `source=eval` bleibt für alte Szenarien ladbar
 
-Jede Seed-CSV hat genau eine Score-Zeile. Der verschachtelte Eval-Report liegt unter dem Trial. Zielartefakt: dieselbe `run.json` plus Score-Tabelle, damit der Bericht den Eval-Lauf über die Run-ID öffnet. `archive.csv` allein reicht dafür nicht.
+Jede Seed-CSV hat genau eine Score-Zeile. Der verschachtelte Eval-Report liegt lokal bzw. auf dem Runner unter dem Trial, nicht in den CI-Artefakten. Ein späterer Bericht, der den Eval-Lauf über die Run-ID öffnet, braucht deshalb ein optionales Rohartefakt oder einen lokalen Re-Eval. `archive.csv` allein reicht dafür nicht.
 
 Maske:
 
@@ -1266,7 +1266,7 @@ Der effektive Seed-Block wird pro Trial als `eval_seeds` geloggt (§16.5) und in
 
 - **Verzeichnisse:** pro Trial und Seed ein eigener Unterordner, z. B. `round-<k>/shard-<i>/trial-<t>/seed-<s>/`. `{out_dir}` zeigt für jeden Subprozess auf seinen Seed-Unterordner, damit Evals ihre `summary.csv`/Reports nicht überschreiben. Empfehlung: `seed-<s>` (konkreter Seed) statt `seed-<j>` (Index), da der Seed eindeutig und im Pfad selbstdokumentierend ist; bei späteren Schedules mit nicht-kontiguierlichen Seeds bleibt der Pfad stabil.
 - **Provenance in `trials.csv`:** neue Spalte `eval_seeds` mit der für diesen Trial verwendeten Seed-Liste, z. B. `0;1;2;3;4` (Semikolon vermeidet CSV-Quoting). Zusätzlich empfohlen (optional): `eval_seed_base`/`n_eval_seeds` nur falls Schedule nicht aus der Liste ableitbar; die Liste selbst ist die Wahrheit. `eval_seeds` ist auch bei Fehlern/Timeouts gefüllt (die versuchte Gruppe).
-- **Rohdaten:** pro Seed bleibt die Eval-CSV im Seed-Unterordner (lokal/auf dem Runner). Ein zusätzliches GA-Artefakt für alle Roh-CSVs ist nicht v2-Pflicht; falls gewünscht, später opt-in pro Shard. Die bestehenden Artefakte (`trials-round-<k>-shard-<i>.csv`, State/Archiv) bleiben unverändert.
+- **Rohdaten:** pro Seed bleibt die Eval-CSV im Seed-Unterordner lokal und auf dem Runner. CI-Artefakte (`trials-round-<k>-shard-<i>`, `pareo-plan-<k>`, `pareo-state-round-<k>`) tragen nur den CSV/JSON-Vertrag; Seed-Reports gehen nicht nach GitHub. Ein zusätzliches GA-Artefakt für Roh-CSVs oder `run.json` ist nicht v2-Pflicht; falls ein späterer Bericht sie braucht, später opt-in.
 - **Dedup/Hash:** `param_hash` bleibt parameter-/dataset-basiert; Seed-Schedule und Aggregation stecken in `eval_identity` (§16.6), damit gleiche Parameter mit anderer Seed-Politik nicht als identisch gelten.
 
 ### 16.6 `eval_identity` und Archiv-Kompatibilität

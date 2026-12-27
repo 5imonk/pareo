@@ -68,11 +68,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: cargo build --release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pareo-${{ github.sha }}
           path: target/release/pareo
@@ -87,8 +87,8 @@ jobs:
       shard_indices: ${{ steps.plan.outputs.shard_indices }}
       scenario_slug: ${{ steps.plan.outputs.scenario_slug }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: pareo-${{ github.sha }}
           path: bin
@@ -141,10 +141,19 @@ jobs:
           echo "n_regions=$n" >> "$GITHUB_OUTPUT"
           python3 -c 'import json,sys; n=int(sys.argv[1]); assert n>=1; print("shard_indices="+json.dumps(list(range(n))))' "$n" >> "$GITHUB_OUTPUT"
           echo "scenario_slug=$slug" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - name: Stage plan artifact
+        env:
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_stage_artifacts.py plan \
+            --out-dir out \
+            --round-index "${ROUND}" \
+            --dest artifact-plan
+      - uses: actions/upload-artifact@v6
         with:
           name: pareo-plan-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
-          path: out
+          path: artifact-plan
           retention-days: 14
 
   shard:
@@ -156,12 +165,12 @@ jobs:
       matrix:
         shard_index: ${{ fromJSON(needs.plan.outputs.shard_indices) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: pareo-${{ github.sha }}
           path: bin
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: pareo-plan-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
           path: out
@@ -174,10 +183,20 @@ jobs:
           chmod +x bin/pareo
           bin/pareo run-shard --scenario "ci/scenarios/${SCENARIO}" --out-dir out \
             --round-index "${ROUND}" --shard-index "${{ matrix.shard_index }}" --mock-eval
-      - uses: actions/upload-artifact@v4
+      - name: Stage shard artifact
+        env:
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_stage_artifacts.py shard \
+            --out-dir out \
+            --round-index "${ROUND}" \
+            --shard-index "${{ matrix.shard_index }}" \
+            --dest artifact-shard
+      - uses: actions/upload-artifact@v6
         with:
           name: trials-round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}-shard-${{ matrix.shard_index }}
-          path: out/round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}/shard-${{ matrix.shard_index }}
+          path: artifact-shard
           retention-days: 14
 
   merge:
@@ -189,12 +208,12 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: pareo-${{ github.sha }}
           path: bin
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: pareo-plan-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
           path: out
@@ -265,12 +284,19 @@ jobs:
               out.write(f"stop_recommended={stop}\n")
               out.write(f"stop_reasons={reasons}\n")
           PY
-      - uses: actions/upload-artifact@v4
+      - name: Stage state artifact
+        env:
+          ROUND: ${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_stage_artifacts.py state \
+            --out-dir out \
+            --round-index "${ROUND}" \
+            --dest artifact-state
+      - uses: actions/upload-artifact@v6
         with:
           name: pareo-state-round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
-          path: |
-            out/global
-            out/round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}
+          path: artifact-state
           retention-days: 30
       - name: Stage archive artifact
         run: |
@@ -282,7 +308,7 @@ jobs:
           if [[ -f out/global/hv_scale_bounds.json ]]; then
             cp out/global/hv_scale_bounds.json archive-upload/
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pareo-archive-${{ needs.plan.outputs.scenario_slug }}
           path: archive-upload

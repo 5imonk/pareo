@@ -45,7 +45,7 @@ pareo/
 | Eigenständiges Repo | CI, Versionierung, unabhängig von `sdo-eval`-Releases |
 | Rust, direkt | Kein Python-Prototyp für den Orchestrator |
 | Subprozess | Kein Link gegen `sdo` / `mtree` |
-| Modell B | Shards = Regionen, teure Evals, **GitHub Actions**-Matrix (§10.0); Zustand = Artifacts + CSV |
+| Modell B | Shards = Regionen, teure Evals, **GitHub Actions**-Matrix (§10.0); Zustand = Artifacts + CSV. CI-Artefakte tragen nur Vertrags-CSV/JSON; Seed-Reports bleiben lokal bzw. auf dem Runner (`scripts/ci_stage_artifacts.py`) |
 | Infrastruktur-First | Kein Always-on Study-DB/Ray; ephemere CI-Runs, ein Run pro Runde; Auto-Chain im Merge (`auto_chain` Default `true`, `chain_max_rounds` Default `50`); Einzelrunde `-f auto_chain=false`; Fallback `scripts/run_until_stop.sh` mit `auto_chain=false` |
 | `fill_regions` | Default `false`: freie Slots bleiben leer; `true` füllt alle Slots bis `max_regions` mit `explore` |
 | `birth_footprint` | Startbox `center ± L/2`; `L < L_min` ist definitiv und wird nicht von `last_chance` überstimmt; `last_chance` lässt `L` unverändert |
@@ -76,14 +76,14 @@ pareo/
 ## Wie testen
 
 - **`cargo test`:** Kern mit `MockEvalBackend` — Geometrie, log₂/`log_int`, Pareto, Merge, Stopp, Region-Score sowie G17 `epsilon_auto`, G19 Sampler/Mock-Benchmark, G20-Gate, P3-8 Multimodal-Stresstest, generischer Eval-Vertrag, v2 Seed-Gruppe/Timeout/Aggregation/Provenance. **Keine** SDOstream-Abhängigkeit in Unit/Integrationstests.
-- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7). P3-8 (`cargo test --test p38`) misst die multimodale Fläche daneben. Python: `python3 tests/test_ci_prepare_data.py` für die Cut→Provider-Auflösung und `python3 tests/test_ci_scripts.py` für Patcher, Pfadnormalisierung und Archivsuche.
+- **CI:** `MOCK_EVAL=1`, z. B. 2 Regionen × 5 Trials (Plumbing). G20-Mock-Gate vor erstem produktivem Eval-GA (§14.7). P3-8 (`cargo test --test p38`) misst die multimodale Fläche daneben. Python: `python3 tests/test_ci_prepare_data.py` für die Cut→Provider-Auflösung und `python3 tests/test_ci_scripts.py` für Patcher, Pfadnormalisierung, Archivsuche und Artifact-Staging.
 - **Rauchtest mit Eval:** optional lokal; kleines ARFF + gebautes `sdostream-clust-eval`.
 
 ## Surfaces synchron halten
 
 - CLI / Szenario-JSON (`objectives`, `scenario_slug`, `pareto.epsilon`, `pareto.epsilon_auto`, `sampler`, `sampler_threshold`, `space.specs`, `log_base`, `max_regions`, `eval_timing`, `eval.csv`, `eval.mock_model`, `eval.n_repeats`, `eval.seed_base`, `eval.repeat_rows`, `repeat_aggregation.source`/`repeat_agg`/`repeat_agg_param`/`per_objective`, `{seed}`-/`{out_dir}`-Platzhalter in `eval.args`, Legacy `eval.invocation`/`eval.forbidden_args` werden ignoriert, `scenario_seed`, Stopp-Liste inkl. `compute_budget_s`)
 - GA-Inputs: `auto_chain` (`pareo-round.yml` Default `true`, `pareo-mock.yml` Default `false` und nur `workflow_dispatch`), `chain_max_rounds` (Default `50`, Runden 0 bis 49), `shard_timeout_minutes` (`pareo-round.yml`, Default `360`, aus `eval_timing.shard_job_timeout_s` abgeleitet). Fachlicher Stopp bleibt `stop.max_rounds` im Szenario.
-- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. `trials.csv` enthält `eval_seeds` (Semikolon-Liste, auch bei Fehlern/Timeouts); v2-Rohdaten je Seed unter `trial-<t>/seed-<s>/`. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `wall_start_unix_s`, `hv_stall_rounds`, Bounds).
+- CSV: `global/archive.csv`, `global/pareto_front_latest.csv`, `round-<k>/trials.csv`, `regions.csv`, `shard-*/shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`), `next_regions.json`. `trials.csv` enthält `eval_seeds` (Semikolon-Liste, auch bei Fehlern/Timeouts); v2-Rohdaten je Seed unter `trial-<t>/seed-<s>/` lokal und auf dem Runner, nicht in den CI-Artefakten. Pareo-Walltime heißt `elapsed_s`; ist `elapsed_s` ein Objective, heißt die Walltime-Spalte `pareo_elapsed_s`. Merge-/Stopp-Felder: `merge_meta.json` (`stop_recommended`, `stop_reasons`, `hv_stall_rounds`, `scale_delta`, `round_wall_s`, `timeout_fraction`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`), `archive_meta.json` (`wall_s`, `wall_start_unix_s`, `hv_stall_rounds`, Bounds).
 - GA-Workflow: `pareo-round.yml` dispatcht nach erfolgreichem Merge die Folgerunde, bis `stop_recommended=true` oder `chain_max_rounds`. Merge-Job braucht `actions: write`.
 - GA-Wrapper: `scripts/run_until_stop.sh` (G23) dispatcht `pareo-round.yml` bis `stop_recommended=true` und setzt immer `auto_chain=false`
 - GA-Workflow + Szenario unter `ci/scenarios/`; Eval-GA `prepare-data` für `sdo-data`-Checkout und gitignored `external/`-Cuts

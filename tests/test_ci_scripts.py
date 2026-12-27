@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import ci_prepare_data as prep  # noqa: E402
 import ci_prepare_eval_scenario as patcher  # noqa: E402
+import ci_stage_artifacts as stage  # noqa: E402
 import failed_shard_jobs as shards  # noqa: E402
 import find_archive_run as finder  # noqa: E402
 
@@ -48,6 +49,36 @@ class WorkflowContractTests(unittest.TestCase):
             text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
             self.assertIn("/actions/runs/${GITHUB_RUN_ID}", text, name)
             self.assertIn("--round-start-unix-s", text, name)
+
+    def test_workflows_stage_slim_artifacts_and_node24_pins(self) -> None:
+        for name in ("pareo-round.yml", "pareo-mock.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("scripts/ci_stage_artifacts.py plan", text, name)
+            self.assertIn("scripts/ci_stage_artifacts.py shard", text, name)
+            self.assertIn("scripts/ci_stage_artifacts.py state", text, name)
+            self.assertIn("path: artifact-plan", text, name)
+            self.assertIn("path: artifact-shard", text, name)
+            self.assertIn("path: artifact-state", text, name)
+            self.assertNotIn("path: out\n          retention-days", text, name)
+            self.assertNotIn(
+                "path: out/round-${{ inputs.round_index }}/shard-", text, name
+            )
+            self.assertNotIn(
+                "path: out/round-${{ github.event_name == 'workflow_dispatch' && inputs.round_index || '0' }}/shard-",
+                text,
+                name,
+            )
+            self.assertNotIn("actions/checkout@v4", text, name)
+            self.assertNotIn("actions/upload-artifact@v4", text, name)
+            self.assertNotIn("actions/download-artifact@v4", text, name)
+            self.assertIn("actions/checkout@v6", text, name)
+            self.assertIn("actions/upload-artifact@v6", text, name)
+            self.assertIn("actions/download-artifact@v7", text, name)
+        round_text = (ROOT / ".github/workflows/pareo-round.yml").read_text(encoding="utf-8")
+        self.assertNotIn("actions/cache/restore@v4", round_text)
+        self.assertNotIn("actions/cache/save@v4", round_text)
+        self.assertIn("actions/cache/restore@v5", round_text)
+        self.assertIn("actions/cache/save@v5", round_text)
 
     def test_run_until_stop_forwards_shard_timeout(self) -> None:
         result = subprocess.run(
@@ -173,6 +204,102 @@ class FailedShardJobsTests(unittest.TestCase):
             self.assertEqual(shards.failed_shards("o/r", 1), [1, 2])
         finally:
             shards.list_jobs = original
+
+
+class StageArtifactsTests(unittest.TestCase):
+    def _write(self, path: Path, text: str = "x") -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def _fat_tree(self, root: Path, round_index: int) -> None:
+        self._write(root / "global" / "archive.csv", "archive")
+        self._write(root / "global" / "archive_meta.json", "{}")
+        self._write(root / "global" / "pareto_front_latest.csv", "front")
+        round_dir = root / f"round-{round_index}"
+        for name in stage.ROUND_FILES:
+            self._write(round_dir / name, name)
+        shard = round_dir / "shard-0"
+        self._write(shard / "trials.csv", "trials")
+        self._write(shard / "shard_meta.json", "{}")
+        self._write(shard / "trial-0" / "seed-0" / "runs" / "run.json", "{}")
+        self._write(round_dir / "round-secret.txt", "no")
+
+    def test_fat_tree_keeps_only_contract_files(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "out"
+            dest = Path(tmp) / "artifact-state"
+            self._fat_tree(root, 0)
+            stage.stage_state(root, 0, dest)
+            files = sorted(
+                str(path.relative_to(dest)).replace("\\", "/")
+                for path in dest.rglob("*")
+                if path.is_file()
+            )
+            self.assertEqual(
+                files,
+                [
+                    "global/archive.csv",
+                    "global/archive_meta.json",
+                    "global/pareto_front_latest.csv",
+                    "round-0/merge_meta.json",
+                    "round-0/next_regions.json",
+                    "round-0/pareto_front_delta.csv",
+                    "round-0/plan.json",
+                    "round-0/regions.csv",
+                    "round-0/shard-0/shard_meta.json",
+                    "round-0/shard-0/trials.csv",
+                    "round-0/trials.csv",
+                ],
+            )
+
+    def test_plan_round_gt_zero_keeps_global(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "out"
+            dest = Path(tmp) / "artifact-plan"
+            self._fat_tree(root, 0)
+            self._write(root / "round-1" / "plan.json", "plan")
+            stage.stage_plan(root, 1, dest)
+            files = sorted(
+                str(path.relative_to(dest)).replace("\\", "/")
+                for path in dest.rglob("*")
+                if path.is_file()
+            )
+            self.assertEqual(
+                files,
+                [
+                    "global/archive.csv",
+                    "global/archive_meta.json",
+                    "global/pareto_front_latest.csv",
+                    "round-1/plan.json",
+                ],
+            )
+
+    def test_missing_optional_hv_scale_bounds_is_ok(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "out"
+            dest = Path(tmp) / "artifact-state"
+            self._fat_tree(root, 0)
+            self.assertFalse((root / "global" / "hv_scale_bounds.json").exists())
+            stage.stage_state(root, 0, dest)
+            self.assertFalse((dest / "global" / "hv_scale_bounds.json").exists())
+            self.assertTrue((dest / "global" / "archive.csv").is_file())
+
+    def test_shard_stage_drops_seed_reports(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "out"
+            dest = Path(tmp) / "artifact-shard"
+            self._fat_tree(root, 0)
+            stage.stage_shard(root, 0, 0, dest)
+            files = sorted(path.name for path in dest.iterdir())
+            self.assertEqual(files, ["shard_meta.json", "trials.csv"])
 
 
 if __name__ == "__main__":

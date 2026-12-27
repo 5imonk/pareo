@@ -64,7 +64,7 @@ Das vollständige Schema steht in [`KONZEPT.md`](KONZEPT.md) §5 und §16; jedes
 ```bash
 cargo test                              # Kern + MockEvalBackend, ohne externes Eval
 python3 tests/test_ci_prepare_data.py   # Cut-/Provider-Auflösung für die Referenz-CI
-python3 tests/test_ci_scripts.py        # Szenario-Patcher, Pfadnormalisierung, Archivsuche
+python3 tests/test_ci_scripts.py        # Szenario-Patcher, Pfadnormalisierung, Archivsuche, Artifact-Staging
 ```
 
 Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-Gruppen, Timeouts, Aggregation, Provenance, den Mock-E2E-Lauf, das G20-Gate und den multimodalen Stresstest P3-8 ab. Der Mock-CI-Workflow `.github/workflows/pareo-mock.yml` läuft mit `MOCK_EVAL=1` (2 Regionen × 5 Trials) und braucht kein externes Eval. Protokolle: [`trials/G20.md`](trials/G20.md), [`trials/P38.md`](trials/P38.md).
@@ -88,7 +88,7 @@ gh workflow run pareo-round.yml --ref <branch> -f scenario=synth_nonstat_ci.json
 
 - Während einer Kette dasselbe Szenario nicht parallel starten. Zum Abbrechen den laufenden Run und eine bereits wartende Folgerunde abbrechen.
 - Studien möglichst auf einem Tag oder unveränderten Branch starten, weil Folgerunden denselben Git-Ref erneut auschecken.
-- Der Merge lädt `pareo-state-round-<k>` (State/Archiv) und behält `pareo-archive-<slug>` 90 Tage. Mit `scripts/pull_ci.sh <run-id> [round-index]` landet der gemergte Stand unter `out/remote/<run-id>/`.
+- Der Merge lädt `pareo-state-round-<k>` (State/Archiv) und behält `pareo-archive-<slug>` 90 Tage. Shard- und State-Artefakte tragen nur CSV/JSON; Seed-Reports bleiben lokal auf dem Runner. Mit `scripts/pull_ci.sh <run-id> [round-index]` landet der gemergte schlanke Stand unter `out/remote/<run-id>/`.
 - Die Referenz-Workflows verdrahten ein konkretes Eval-Binary samt Toolchain- und Daten-Checkout (Refs `sdo_eval_ref`, `sdo_ref`, `mtree_ref`, `data_ref`). Für andere Evals die Build-/Checkout-Schritte und Pfade in `.github/workflows/pareo-round.yml` und `scripts/ci_prepare_eval_scenario.py` anpassen; der Pareo-Kern bleibt eval-unabhängig.
 - Mock-Kette testen (nur per `workflow_dispatch`, `auto_chain` ist dort Default `false`):
 
