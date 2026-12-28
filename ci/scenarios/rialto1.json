@@ -1,0 +1,262 @@
+{
+  "scenario_slug": "rialto_pareo",
+  "space_version": "1",
+  "scenario_seed": 1176256,
+  "objectives": [
+    {
+      "name": "h_ari",
+      "sense": "max"
+    },
+    {
+      "name": "target_sampling_rate",
+      "sense": "min"
+    }
+  ],
+  "pareto": {
+    "epsilon": [
+      0.0,
+      0.0
+    ],
+    "hv_scale": "fixed_after_round",
+    "epsilon_auto": {
+      "factor": 0.5,
+      "min_trials": 6,
+      "max": [
+        0.2,
+        2.0
+      ]
+    },
+    "hv_scale_fixed_after_round": 0
+  },
+  "space": {
+    "specs": [
+      {
+        "name": "k",
+        "role": "search",
+        "lo": 250,
+        "hi": 600,
+        "mode": "log_int",
+        "log_base": 2
+      },
+      {
+        "name": "x",
+        "role": "search",
+        "lo": 2,
+        "hi": 5,
+        "mode": "range",
+        "step": 1
+      },
+      {
+        "name": "rho",
+        "role": "search",
+        "lo": 0.01,
+        "hi": 0.15,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "neutral_ratio",
+        "role": "search",
+        "lo": 0.25,
+        "hi": 5.0,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "max_weight",
+        "role": "search",
+        "lo": 2.0,
+        "hi": 25.0,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "observe_neutral_ratio",
+        "role": "search",
+        "lo": 0.25,
+        "hi": 5.0,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "observe_max_weight",
+        "role": "search",
+        "lo": 2.0,
+        "hi": 25.0,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "t",
+        "role": "search",
+        "lo": 5000.0,
+        "hi": 25000.0,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "target_sampling_rate",
+        "role": "search",
+        "lo": 0.025,
+        "hi": 0.2,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "outlier_ref_ratio",
+        "role": "search",
+        "lo": 2.0,
+        "hi": 20.0,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "chi",
+        "role": "search",
+        "lo": 0.005,
+        "hi": 0.4,
+        "mode": "log_range",
+        "log_base": 2
+      },
+      {
+        "name": "zeta",
+        "role": "search",
+        "lo": 0.05,
+        "hi": 0.95,
+        "mode": "range"
+      },
+      {
+        "name": "e",
+        "role": "fixed",
+        "mode": "fixed",
+        "value": 3
+      },
+      {
+        "name": "chi_buffer",
+        "role": "fixed",
+        "mode": "fixed",
+        "value": 1.0
+      }
+    ]
+  },
+  "eval": {
+    "binary": "__EVAL_BINARY__",
+    "csv": "summary.csv",
+    "csv_columns": [
+      "h_ari",
+      "target_sampling_rate"
+    ],
+    "repeat_rows": "per_seed",
+    "n_repeats": 5,
+    "seed_base": 1714086503,
+    "identity": {
+      "file": "external/rialto.arff"
+    },
+    "args": [
+      "--data-dir",
+      "__DATA_DIR__",
+      "--file",
+      "external/rialto.arff",
+      "--out-dir",
+      "{out_dir}",
+      "--flat-summary",
+      "--no-viz",
+      "--compute-ts",
+      "false",
+      "--seed",
+      "{seed}",
+      "--n-repeats",
+      "1",
+      "--weighted-sampling",
+      "true",
+      "--weighted-observe",
+      "false",
+      "--label-outliers",
+      "true",
+      "--batch-mode",
+      "parallel",
+      "--chunk-size",
+      "16",
+      "--sample-repair",
+      "full",
+      "--ratio-agg",
+      "geometric-mean",
+      "--observe-ratio-agg",
+      "geometric-mean",
+      "--window",
+      "1000",
+      "--horizon",
+      "1000",
+      "--score-offset",
+      "0",
+      "--repeat-agg",
+      "penalized-median",
+      "--cmm-horizon",
+      "1000",
+      "--outlier-score",
+      "both",
+      "--absolute-outlier-agg",
+      "median",
+      "--relative-outlier-agg",
+      "geometric-mean",
+      "--weight-labels-by-fit",
+      "true",
+      "--outlier-ref-prob",
+      "0.5",
+      "--outlier-fpr",
+      "0.01",
+      "--ts-window",
+      "100",
+      "--ts-neighbors",
+      "1000",
+      "--ts-sigma",
+      "1"
+    ]
+  },
+  "repeat_aggregation": {
+    "source": "pareo",
+    "repeat_agg": "median",
+    "repeat_agg_param": 0.5,
+    "per_objective": {
+      "h_ari": {
+        "repeat_agg": "penalized-median",
+        "repeat_agg_param": 0.0
+      },
+      "target_sampling_rate": {
+        "repeat_agg": "penalized-median",
+        "repeat_agg_param": 0.0
+      }
+    }
+  },
+  "dataset": {
+    "rel_path": "external/rialto.arff"
+  },
+  "eval_timing": {
+    "profile": "custom",
+    "runner_class": "hosted",
+    "expected_trial_elapsed_s": 900.0,
+    "trial_elapsed_upper_s": 5400.0,
+    "trial_timeout_s": 1200.0,
+    "shard_wall_budget_s": 18000,
+    "job_overhead_s": 180,
+    "trials_per_shard": 50,
+    "trials_per_shard_mode": "fixed"
+  },
+  "max_regions": 20,
+  "trials_per_shard": 50,
+  "explore_fraction": 0.5,
+  "refine_fraction": 0.65,
+  "wide_fraction": 0.35,
+  "region": {
+    "tau_fail": 1,
+    "l_init": 0.8
+  },
+  "stop": {
+    "max_rounds": 6,
+    "hv_eps": 0.01,
+    "hv_patience": 2
+  },
+  "max_proposal_resamples": 32,
+  "sampler": "nsga2",
+  "sampler_threshold": 8
+}
