@@ -85,7 +85,7 @@ G20, P3-8 und G19 bleiben die bestehende Regression. Die neuen Benches sind Mess
 
 ## Messung 15–100 Trials/Shard
 
-Seeds `11,22,33,44,55`. Baseline ist globales LHS/Sobol mit gleichem Gesamtbudget. Default-Sampler bleibt `lhs`.
+Seeds `11,22,33,44,55`. Baseline ist globales LHS/Sobol mit gleichem Gesamtbudget. Default-Sampler bleibt `lhs`. Die Betriebsempfehlung steht in [`PARAMETER.md`](../PARAMETER.md) Abschnitt 5.
 
 - Gleichbudget 240 auf ZDT1 d=3: Schnitt `4×15×4` liegt vorn (Pareo 10.069 gegen LHS 9.792 / Sobol 10.037). `2×30×4` bleibt hinter Sobol.
 - ZDT1 d=3 mit 15/50 Trials schlägt die globale Baseline; bei 100 Trials liegt `lhs` 10.355 knapp hinter Sobol 10.388.

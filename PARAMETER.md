@@ -142,6 +142,20 @@ Alle Aggregatoren außer `identity`/`eval` und den wörtlichen `min`/`max` werde
 - **`auto`:** löst pro Shard anhand der **aufgelösten** Trial-Anzahl `n_trials` auf: `n_trials > sampler_threshold && n_trials ≥ 4` ⇒ NSGA-II, sonst Sobol. Die Auflösung erfolgt nach `trials_per_shard_mode` (Abschnitt 7).
 - Der effektive Algorithmus, der angeforderte Wert und die geplante Trial-Anzahl stehen in `shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`). Die tatsächliche Trial-Anzahl kann durch das Shard-Budget oder Timeout kleiner sein.
 
+### Empfehlung
+
+Die Defaults bleiben `sampler=lhs`, `trials_per_shard=15` und `sampler_threshold=32`. Die Wahl darunter kommt aus den lokalen Mock-Benches in [`trials/BENCH.md`](trials/BENCH.md) (fünf Seeds, gleiches Gesamtbudget gegen globales LHS/Sobol). Sie ist eine Betriebshilfe, kein zweites Produktions-Gate.
+
+| Lage | Empfehlung |
+|------|------------|
+| Unbekannte Fläche, Produktion, hohe Dimension | `sampler=lhs`, `trials_per_shard=15`, mehrere Merge-Runden. Wenn Evals billig genug sind: `50`. |
+| Kleine Dimension, glatte oder multimodale Front, 50–100 Trials/Shard | optional `smsemoa`; auf ZDT1 d=3 und multimodal lag es in den Benches vor `lhs`. |
+| Kleine Dimension, 50 Trials/Shard | `nsga2` oder `auto` nur nach eigener Messung; auf d=3 half es leicht, auf d=10 lag es hinter `lhs`. |
+| Viele irrelevante Parameter | `lhs` oder Shard-`sobol`. Auf Nuisance d=10 mit 50 Trials war Shard-`sobol` die beste Pareo-Variante; `nsga2`/`auto`/`smsemoa` holten die globale Baseline dort nicht. |
+| Mini-Budget unter 4 Trials/Shard | `lhs` oder `sobol`. `nsga2`/`smsemoa` fallen auf Sobol zurück; `auto` bleibt bei Sobol bis einschließlich `sampler_threshold`. |
+
+Gleichbudget 240 auf ZDT1 d=3: Schnitt `4` Regionen × `15` Trials × `4` Runden lag vor `2×30×4`. Mehr Regionen mit dem Default-Shardbudget sind hier der bessere Schnitt. `trials_per_shard=100` hebt das HV weiter, schließt die Lücke zu globalem Sobol auf d=10 und Nuisance aber nicht zuverlässig.
+
 ## 6. ε/HV (`pareto`)
 
 | Feld | Default | Wirkung / Wechselwirkung |
@@ -182,7 +196,7 @@ Alle Aggregatoren außer `identity`/`eval` und den wörtlichen `min`/`max` werde
 
 | Root-Feld | Default | Wirkung |
 |-----------|---------|---------|
-| `trials_per_shard` | `null` → `eval_timing.trials_per_shard` → `15` | Bevorzugte Trial-Anzahl pro Shard. Gilt als Obergrenze der geplanten Slots; tatsächlich ausgeführte Trials können durch Dedup/Invalid-Params/Resample oder das Shard-Budget kleiner sein. Bei `mode=auto` wird der Wert durch die Formel ersetzt (explizite 0 ist trotzdem Fehler). |
+| `trials_per_shard` | `null` → `eval_timing.trials_per_shard` → `15` | Bevorzugte Trial-Anzahl pro Shard. Gilt als Obergrenze der geplanten Slots; tatsächlich ausgeführte Trials können durch Dedup/Invalid-Params/Resample oder das Shard-Budget kleiner sein. Bei `mode=auto` wird der Wert durch die Formel ersetzt (explizite 0 ist trotzdem Fehler). Empfehlung und Samplerwahl: Abschnitt 5. |
 
 **Option-Falle bei `eval_timing`:** Wird der ganze Block weggelassen, gelten `EvalTiming::default()`-Werte inkl. `trial_elapsed_upper_s = Some(5.0)` und `trial_timeout_s = Some(30.0)`. Wird `eval_timing` als Objekt geschrieben und Felder weggelassen, sind optionale Felder (`trial_timeout_s`, `trial_elapsed_upper_s`, `trials_per_shard`) leer. Dann gilt `resolved_trial_timeout_s = trial_elapsed_upper_s × per_trial_timeout_margin` (falls Upper gesetzt) oder `None`; `run-shard`/Probe verwenden dann 30 s Fallback, und `validate-space` prüft die Timeout-Kappen nicht (außer `profile=custom`). Für Produktion Timeout explizit setzen.
 
