@@ -1,0 +1,3013 @@
+{
+  "seeds": [
+    11,
+    22,
+    33,
+    44,
+    55
+  ],
+  "benches": [
+    {
+      "id": "g20_mock",
+      "case": "Unimodale konvexe Front bei kleinem Budget; bestehendes G20-Gate.",
+      "status": "bestehend",
+      "scenario": "ci/scenarios/g20_mock.json",
+      "mock_model": "zdt1",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 9.80522123916559,
+      "median_hv_lhs": 9.550441240958353,
+      "median_hv_sobol": 9.440462863194403,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 9.80522123916559,
+          "hv_lhs": 9.682250872950522,
+          "hv_sobol": 9.570006721056675,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 9.966613809421041,
+          "hv_lhs": 9.550441240958353,
+          "hv_sobol": 9.440462863194403,
+          "front_pareo": 6
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.744815805129178,
+          "hv_lhs": 9.010138125004717,
+          "hv_sobol": 9.622312392522739,
+          "front_pareo": 4
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.864754429738449,
+          "hv_lhs": 8.8710765621057,
+          "hv_sobol": 9.33836512648731,
+          "front_pareo": 6
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.691715793127909,
+          "hv_lhs": 9.655261568222562,
+          "hv_sobol": 9.427556485774966,
+          "front_pareo": 8
+        }
+      ],
+      "figures": "benches/out/g20_mock/fig"
+    },
+    {
+      "id": "p38_multimodal_mock",
+      "case": "Mehrere Becken, eine globale Front und eine Falle; bestehender P3-8-Stresstest.",
+      "status": "bestehend",
+      "scenario": "ci/scenarios/p38_multimodal_mock.json",
+      "mock_model": "multimodal",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 5.703685793007907,
+      "median_hv_lhs": 6.00857914086321,
+      "median_hv_sobol": 5.802411717490753,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 5.898607412147643,
+          "hv_lhs": 6.00857914086321,
+          "hv_sobol": 5.953837938016502,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 5.571498365052292,
+          "hv_lhs": 5.781148322765476,
+          "hv_sobol": 5.420470466154006,
+          "front_pareo": 5
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 5.903583680116438,
+          "hv_lhs": 6.09040585685083,
+          "hv_sobol": 5.840642034504493,
+          "front_pareo": 7
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 5.5711178726821124,
+          "hv_lhs": 5.695528065580222,
+          "hv_sobol": 5.802411717490753,
+          "front_pareo": 5
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 5.703685793007907,
+          "hv_lhs": 6.082197324771944,
+          "hv_sobol": 5.77867537650157,
+          "front_pareo": 7
+        }
+      ],
+      "figures": "benches/out/p38_multimodal_mock/fig"
+    },
+    {
+      "id": "bench_zdt1_d2",
+      "case": "2D-Illustration: Trust-Boxen, Refine gegen Explore auf unimodaler konvexer Front.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d2.json",
+      "mock_model": "zdt1",
+      "budget": 96,
+      "rounds": 6,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.363835709082075,
+      "median_hv_lhs": 10.177667757041421,
+      "median_hv_sobol": 10.225739645038193,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.194043661234533,
+          "hv_lhs": 10.303895938159696,
+          "hv_sobol": 10.225739645038193,
+          "front_pareo": 6
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.417418202630955,
+          "hv_lhs": 10.33030478814375,
+          "hv_sobol": 10.275401471177286,
+          "front_pareo": 7
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.39986704195115,
+          "hv_lhs": 10.091960631682252,
+          "hv_sobol": 10.190988647987705,
+          "front_pareo": 10
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.293613484674566,
+          "hv_lhs": 10.085324129949917,
+          "hv_sobol": 10.124464511666988,
+          "front_pareo": 8
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.363835709082075,
+          "hv_lhs": 10.177667757041421,
+          "hv_sobol": 10.314588171731742,
+          "front_pareo": 10
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d2/fig"
+    },
+    {
+      "id": "bench_zdt1_d3",
+      "case": "Gleiche ZDT1-Fl\u00e4che wie G20, lokale Messsuite mit Sobol-Baseline.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 9.80522123916559,
+      "median_hv_lhs": 9.550441240958353,
+      "median_hv_sobol": 9.440462863194403,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 9.80522123916559,
+          "hv_lhs": 9.682250872950522,
+          "hv_sobol": 9.570006721056675,
+          "front_pareo": 8,
+          "hv_pareo_w_hv_0": 9.756735299853732
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 9.966613809421041,
+          "hv_lhs": 9.550441240958353,
+          "hv_sobol": 9.440462863194403,
+          "front_pareo": 6,
+          "hv_pareo_w_hv_0": 9.668953564229783
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.744815805129178,
+          "hv_lhs": 9.010138125004717,
+          "hv_sobol": 9.622312392522739,
+          "front_pareo": 4,
+          "hv_pareo_w_hv_0": 8.744815805129178
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.864754429738449,
+          "hv_lhs": 8.8710765621057,
+          "hv_sobol": 9.33836512648731,
+          "front_pareo": 6,
+          "hv_pareo_w_hv_0": 9.862133740695654
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.691715793127909,
+          "hv_lhs": 9.655261568222562,
+          "hv_sobol": 9.427556485774966,
+          "front_pareo": 8,
+          "hv_pareo_w_hv_0": 9.665161135926112
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3/fig",
+      "median_hv_pareo_w_hv_0": 9.668953564229783
+    },
+    {
+      "id": "bench_zdt1_d10",
+      "case": "Skalierung: zehn relevante ZDT1-Parameter bei festem Budget.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.036051370171888,
+      "median_hv_lhs": 8.054690692621405,
+      "median_hv_sobol": 7.961718479624942,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.036051370171888,
+          "hv_lhs": 8.641475447650324,
+          "hv_sobol": 7.961718479624942,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.764220608675014,
+          "hv_lhs": 8.536548410313362,
+          "hv_sobol": 7.950902773727209,
+          "front_pareo": 5
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 7.695403617113793,
+          "hv_lhs": 8.054690692621405,
+          "hv_sobol": 8.004384253090322,
+          "front_pareo": 8
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 8.69720493405446,
+          "hv_lhs": 7.921297259275758,
+          "hv_sobol": 7.799785724296158,
+          "front_pareo": 8
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 7.730249258226948,
+          "hv_lhs": 7.940913686362196,
+          "hv_sobol": 8.029017620564334,
+          "front_pareo": 14
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10",
+      "case": "Irrelevante Parameter: nur x0,x1 tragen die Front, x2..x9 \u00e4ndern die KPIs nicht.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 9.770851333575798,
+      "median_hv_lhs": 10.04605744289174,
+      "median_hv_sobol": 10.159063671141423,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 9.903300541377519,
+          "hv_lhs": 10.123305154401798,
+          "hv_sobol": 10.22096158799128,
+          "front_pareo": 7
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 9.682126451168392,
+          "hv_lhs": 9.910455273799514,
+          "hv_sobol": 10.17417414726296,
+          "front_pareo": 3
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.979879188352747,
+          "hv_lhs": 9.817498025748712,
+          "hv_sobol": 10.159063671141423,
+          "front_pareo": 3
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.770851333575798,
+          "hv_lhs": 10.147920988111332,
+          "hv_sobol": 10.052283600803475,
+          "front_pareo": 6
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.573922882334829,
+          "hv_lhs": 10.04605744289174,
+          "hv_sobol": 10.127876465871392,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10/fig"
+    },
+    {
+      "id": "bench_multimodal_d3",
+      "case": "Multimodale Becken: findet die Suche das gute Becken und verl\u00e4sst die Falle.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 5.703685793007907,
+      "median_hv_lhs": 6.00857914086321,
+      "median_hv_sobol": 5.802411717490753,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 5.898607412147643,
+          "hv_lhs": 6.00857914086321,
+          "hv_sobol": 5.953837938016502,
+          "front_pareo": 8,
+          "hv_pareo_w_hv_0": 5.818108688367606
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 5.571498365052292,
+          "hv_lhs": 5.781148322765476,
+          "hv_sobol": 5.420470466154006,
+          "front_pareo": 5,
+          "hv_pareo_w_hv_0": 5.571498365052292
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 5.903583680116438,
+          "hv_lhs": 6.09040585685083,
+          "hv_sobol": 5.840642034504493,
+          "front_pareo": 7,
+          "hv_pareo_w_hv_0": 5.995303905400244
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 5.5711178726821124,
+          "hv_lhs": 5.695528065580222,
+          "hv_sobol": 5.802411717490753,
+          "front_pareo": 5,
+          "hv_pareo_w_hv_0": 5.3425061404916505
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 5.703685793007907,
+          "hv_lhs": 6.082197324771944,
+          "hv_sobol": 5.77867537650157,
+          "front_pareo": 7,
+          "hv_pareo_w_hv_0": 5.62457909731897
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3/fig",
+      "median_hv_pareo_w_hv_0": 5.62457909731897
+    },
+    {
+      "id": "bench_zdt3_d3",
+      "case": "Unterbrochene Front: Abdeckung mehrerer Frontst\u00fccke.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt3_d3.json",
+      "mock_model": "zdt3",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 9.914040340474068,
+      "median_hv_lhs": 9.747756256361889,
+      "median_hv_sobol": 9.489732870990645,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 9.914040340474068,
+          "hv_lhs": 9.94156514841052,
+          "hv_sobol": 9.515539106794439,
+          "front_pareo": 7
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.107386463786234,
+          "hv_lhs": 9.747756256361889,
+          "hv_sobol": 9.400768932799378,
+          "front_pareo": 5
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.796364117135074,
+          "hv_lhs": 8.908983804209821,
+          "hv_sobol": 9.584260530129228,
+          "front_pareo": 7
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.065857298019948,
+          "hv_lhs": 9.134614375426743,
+          "hv_sobol": 9.358807868599268,
+          "front_pareo": 6
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.86271029008771,
+          "hv_lhs": 9.953485443566692,
+          "hv_sobol": 9.489732870990645,
+          "front_pareo": 7
+        }
+      ],
+      "figures": "benches/out/bench_zdt3_d3/fig"
+    },
+    {
+      "id": "bench_mixed_log_d3",
+      "case": "Gemischte Typen range + log_range + log_int auf ZDT1 in kodierten Koordinaten.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_mixed_log_d3.json",
+      "mock_model": "zdt1",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 9.807125771583188,
+      "median_hv_lhs": 9.554131098335937,
+      "median_hv_sobol": 9.446191781983774,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 9.807125771583188,
+          "hv_lhs": 9.689672735517377,
+          "hv_sobol": 9.564909540030078,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 9.969392610839966,
+          "hv_lhs": 9.554131098335937,
+          "hv_sobol": 9.446191781983774,
+          "front_pareo": 6
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.745027301629447,
+          "hv_lhs": 9.005172850710267,
+          "hv_sobol": 9.622291408303917,
+          "front_pareo": 4
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.870018641724137,
+          "hv_lhs": 8.878647088882976,
+          "hv_sobol": 9.335764182946207,
+          "front_pareo": 6
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.689537279513278,
+          "hv_lhs": 9.657579653290595,
+          "hv_sobol": 9.42284783365775,
+          "front_pareo": 8
+        }
+      ],
+      "figures": "benches/out/bench_mixed_log_d3/fig"
+    },
+    {
+      "id": "bench_list_basin",
+      "case": "Kategoriale list au\u00dferhalb der Trust-Box; die Kategorie w\u00e4hlt das Becken.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_list_basin.json",
+      "mock_model": "list_basin",
+      "budget": 64,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 4,
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 27.985788453086084,
+      "median_hv_lhs": 28.22589499307937,
+      "median_hv_sobol": 28.77189785084017,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 27.291331208490938,
+          "hv_lhs": 28.981974087976653,
+          "hv_sobol": 28.795233291367495,
+          "front_pareo": 6
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 26.587906451236062,
+          "hv_lhs": 28.766534599022727,
+          "hv_sobol": 28.289175965749497,
+          "front_pareo": 5
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 28.663962479843907,
+          "hv_lhs": 27.988685364292877,
+          "hv_sobol": 29.12579559585107,
+          "front_pareo": 8
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 27.985788453086084,
+          "hv_lhs": 27.745297159061025,
+          "hv_sobol": 28.77189785084017,
+          "front_pareo": 8
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 28.492757756171574,
+          "hv_lhs": 28.22589499307937,
+          "hv_sobol": 27.869157640067787,
+          "front_pareo": 8
+        }
+      ],
+      "figures": "benches/out/bench_list_basin/fig"
+    },
+    {
+      "id": "bench_budget_split_4x15x4",
+      "case": "Gleichbudget-Schnitt 240 auf ZDT1 d=3: 4 Regionen \u00d7 15 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 240,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 15,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.06931380422981,
+      "median_hv_lhs": 9.792378437628324,
+      "median_hv_sobol": 10.036995698877256,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.06931380422981,
+          "hv_lhs": 10.14843124546027,
+          "hv_sobol": 10.037684228389736,
+          "front_pareo": 11
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.318592773659795,
+          "hv_lhs": 9.783713215206193,
+          "hv_sobol": 9.976561296661938,
+          "front_pareo": 13
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.65099359105432,
+          "hv_lhs": 9.667073773359997,
+          "hv_sobol": 10.05797043192329,
+          "front_pareo": 10
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.086157116446769,
+          "hv_lhs": 9.792378437628324,
+          "hv_sobol": 10.036995698877256,
+          "front_pareo": 9
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.91479910286103,
+          "hv_lhs": 9.85698434806119,
+          "hv_sobol": 9.889134053647183,
+          "front_pareo": 9
+        }
+      ],
+      "figures": "benches/out/bench_budget_split_4x15x4/fig"
+    },
+    {
+      "id": "bench_budget_split_2x30x4",
+      "case": "Gleichbudget-Schnitt 240 auf ZDT1 d=3: 2 Regionen \u00d7 30 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 240,
+      "rounds": 4,
+      "max_regions": 2,
+      "trials_per_shard": 30,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 9.803144077844982,
+      "median_hv_lhs": 9.792378437628324,
+      "median_hv_sobol": 10.036995698877256,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 9.70978258183298,
+          "hv_lhs": 10.14843124546027,
+          "hv_sobol": 10.037684228389736,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.768714905816651,
+          "hv_lhs": 9.783713215206193,
+          "hv_sobol": 9.976561296661938,
+          "front_pareo": 7
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.165085338003353,
+          "hv_lhs": 9.667073773359997,
+          "hv_sobol": 10.05797043192329,
+          "front_pareo": 7
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.803144077844982,
+          "hv_lhs": 9.792378437628324,
+          "hv_sobol": 10.036995698877256,
+          "front_pareo": 12
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.252739523113362,
+          "hv_lhs": 9.85698434806119,
+          "hv_sobol": 9.889134053647183,
+          "front_pareo": 7
+        }
+      ],
+      "figures": "benches/out/bench_budget_split_2x30x4/fig"
+    },
+    {
+      "id": "bench_budget_split_4x30x2",
+      "case": "Gleichbudget-Schnitt 240 auf ZDT1 d=3: 4 Regionen \u00d7 30 Trials \u00d7 2 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 240,
+      "rounds": 2,
+      "max_regions": 4,
+      "trials_per_shard": 30,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.052267604192712,
+      "median_hv_lhs": 9.792378437628324,
+      "median_hv_sobol": 10.036995698877256,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.052267604192712,
+          "hv_lhs": 10.14843124546027,
+          "hv_sobol": 10.037684228389736,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.197691481283828,
+          "hv_lhs": 9.783713215206193,
+          "hv_sobol": 9.976561296661938,
+          "front_pareo": 8
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.911720249496012,
+          "hv_lhs": 9.667073773359997,
+          "hv_sobol": 10.05797043192329,
+          "front_pareo": 10
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.216308083171588,
+          "hv_lhs": 9.792378437628324,
+          "hv_sobol": 10.036995698877256,
+          "front_pareo": 9
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.673689008604184,
+          "hv_lhs": 9.85698434806119,
+          "hv_sobol": 9.889134053647183,
+          "front_pareo": 9
+        }
+      ],
+      "figures": "benches/out/bench_budget_split_4x30x2/fig"
+    },
+    {
+      "id": "bench_budget_split_8x15x2",
+      "case": "Gleichbudget-Schnitt 240 auf ZDT1 d=3: 8 Regionen \u00d7 15 Trials \u00d7 2 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 240,
+      "rounds": 2,
+      "max_regions": 8,
+      "trials_per_shard": 15,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.03397321102243,
+      "median_hv_lhs": 9.792378437628324,
+      "median_hv_sobol": 10.036995698877256,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.192460368160896,
+          "hv_lhs": 10.14843124546027,
+          "hv_sobol": 10.037684228389736,
+          "front_pareo": 8
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 9.976226331688004,
+          "hv_lhs": 9.783713215206193,
+          "hv_sobol": 9.976561296661938,
+          "front_pareo": 11
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.03397321102243,
+          "hv_lhs": 9.667073773359997,
+          "hv_sobol": 10.05797043192329,
+          "front_pareo": 9
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.84935736058467,
+          "hv_lhs": 9.792378437628324,
+          "hv_sobol": 10.036995698877256,
+          "front_pareo": 8
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.08354285930475,
+          "hv_lhs": 9.85698434806119,
+          "hv_sobol": 9.889134053647183,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_budget_split_8x15x2/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t15",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: 4 Regionen \u00d7 15 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 240,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 15,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.06931380422981,
+      "median_hv_lhs": 9.792378437628324,
+      "median_hv_sobol": 10.036995698877256,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.06931380422981,
+          "hv_lhs": 10.14843124546027,
+          "hv_sobol": 10.037684228389736,
+          "front_pareo": 11
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.318592773659795,
+          "hv_lhs": 9.783713215206193,
+          "hv_sobol": 9.976561296661938,
+          "front_pareo": 13
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.65099359105432,
+          "hv_lhs": 9.667073773359997,
+          "hv_sobol": 10.05797043192329,
+          "front_pareo": 10
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.086157116446769,
+          "hv_lhs": 9.792378437628324,
+          "hv_sobol": 10.036995698877256,
+          "front_pareo": 9
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.91479910286103,
+          "hv_lhs": 9.85698434806119,
+          "hv_sobol": 9.889134053647183,
+          "front_pareo": 9
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t15/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.303557229350089,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.266606603041575,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 9
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.395978947139703,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 13
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.740261315451413,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 18
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.303557229350089,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 11
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.41411169916648,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t100",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.355287305176054,
+      "median_hv_lhs": 10.281176869682556,
+      "median_hv_sobol": 10.387767800176794,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.355287305176054,
+          "hv_lhs": 10.252256878123104,
+          "hv_sobol": 10.348404234261379,
+          "front_pareo": 20
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.469211685802371,
+          "hv_lhs": 10.262999774853089,
+          "hv_sobol": 10.355910321058776,
+          "front_pareo": 20
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.610036685841301,
+          "hv_lhs": 10.281176869682556,
+          "hv_sobol": 10.40150063331914,
+          "front_pareo": 22
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.427700076933421,
+          "hv_lhs": 10.34446145148016,
+          "hv_sobol": 10.392096715996095,
+          "front_pareo": 14
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.059038616396844,
+          "hv_lhs": 10.32709346012753,
+          "hv_sobol": 10.387767800176794,
+          "front_pareo": 21
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t100/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t15",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: 4 Regionen \u00d7 15 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 240,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 15,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.308035571917156,
+      "median_hv_lhs": 8.482377318205911,
+      "median_hv_sobol": 8.316394715311283,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.308035571917156,
+          "hv_lhs": 8.530761620567745,
+          "hv_sobol": 8.431652686732928,
+          "front_pareo": 18
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.503915042236159,
+          "hv_lhs": 8.482377318205911,
+          "hv_sobol": 8.501431874722243,
+          "front_pareo": 17
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.13672099397275,
+          "hv_lhs": 8.571581461440084,
+          "hv_sobol": 8.316394715311283,
+          "front_pareo": 12
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 8.965751682410458,
+          "hv_lhs": 8.22810859049845,
+          "hv_sobol": 8.203318815500431,
+          "front_pareo": 11
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.150144662987115,
+          "hv_lhs": 8.248837856038854,
+          "hv_sobol": 8.226449533625237,
+          "front_pareo": 12
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t15/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.76432986353891,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.76432986353891,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 14
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.88904661461375,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 17
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.121495456881387,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 14
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.234283697704036,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 12
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.138027956709392,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 18
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t100",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.672933241644026,
+      "median_hv_lhs": 8.872204857285242,
+      "median_hv_sobol": 8.967630422156075,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.672933241644026,
+          "hv_lhs": 8.872204857285242,
+          "hv_sobol": 9.084527374389896,
+          "front_pareo": 19
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.750350256373014,
+          "hv_lhs": 8.834355083415721,
+          "hv_sobol": 8.881431895427834,
+          "front_pareo": 25
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.089373492531927,
+          "hv_lhs": 8.83099607874901,
+          "hv_sobol": 8.967630422156075,
+          "front_pareo": 18
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.178232380955981,
+          "hv_lhs": 8.959150466890208,
+          "hv_sobol": 8.879343298765447,
+          "front_pareo": 17
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.362493337209301,
+          "hv_lhs": 9.098355419237928,
+          "hv_sobol": 9.103489817469478,
+          "front_pareo": 22
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t100/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t15",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: 4 Regionen \u00d7 15 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 240,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 15,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.418004507612265,
+      "median_hv_lhs": 10.426395764526243,
+      "median_hv_sobol": 10.44173587386136,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.200390348745762,
+          "hv_lhs": 10.427205633654546,
+          "hv_sobol": 10.43763151513252,
+          "front_pareo": 9
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.489340743210493,
+          "hv_lhs": 10.413567379735824,
+          "hv_sobol": 10.469769809760265,
+          "front_pareo": 10
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.418004507612265,
+          "hv_lhs": 10.458048090277451,
+          "hv_sobol": 10.458308375406698,
+          "front_pareo": 10
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.462418952961354,
+          "hv_lhs": 10.426395764526243,
+          "hv_sobol": 10.44173587386136,
+          "front_pareo": 14
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 9.68414498365704,
+          "hv_lhs": 10.329073808543464,
+          "hv_sobol": 10.425607470110727,
+          "front_pareo": 16
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t15/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.475544682011824,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.475544682011824,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 17
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.547751090193385,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 26
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.554857612125831,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 16
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.425082875139333,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 21
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.095354279388943,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 20
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t100",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.612992089744226,
+      "median_hv_lhs": 10.59954308180988,
+      "median_hv_sobol": 10.611098537401132,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.59282232397,
+          "hv_lhs": 10.612323179847976,
+          "hv_sobol": 10.614667928391277,
+          "front_pareo": 21
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.612992089744226,
+          "hv_lhs": 10.598457640709787,
+          "hv_sobol": 10.61221556939711,
+          "front_pareo": 20
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.62249864761223,
+          "hv_lhs": 10.585962222123069,
+          "hv_sobol": 10.607533092291368,
+          "front_pareo": 27
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.6225431889628,
+          "hv_lhs": 10.59954308180988,
+          "hv_sobol": 10.606057625872568,
+          "front_pareo": 25
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.129966413433259,
+          "hv_lhs": 10.599697234773826,
+          "hv_sobol": 10.611098537401132,
+          "front_pareo": 29
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t100/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t15",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: 4 Regionen \u00d7 15 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 240,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 15,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.298362574633041,
+      "median_hv_lhs": 6.231158517204375,
+      "median_hv_sobol": 6.154062304512992,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.439733961587818,
+          "hv_lhs": 6.109238925248714,
+          "hv_sobol": 6.0998335576168445,
+          "front_pareo": 17
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.294935941694378,
+          "hv_lhs": 6.231158517204375,
+          "hv_sobol": 6.077563607756402,
+          "front_pareo": 14
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.139864188513891,
+          "hv_lhs": 6.279162531600904,
+          "hv_sobol": 6.3755961690462755,
+          "front_pareo": 14
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.298362574633041,
+          "hv_lhs": 6.28632362612222,
+          "hv_sobol": 6.154062304512992,
+          "front_pareo": 15
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.353482335756429,
+          "hv_lhs": 6.18113076809592,
+          "hv_sobol": 6.185442170120092,
+          "front_pareo": 16
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t15/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.475765979660079,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.590729099886159,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 28
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.5093612039168915,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 27
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.358043940909496,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 21
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.475765979660079,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 30
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.400616387082325,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 22
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t100",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.569041148224481,
+      "median_hv_lhs": 6.542696014976678,
+      "median_hv_sobol": 6.571953890626663,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.538561343606645,
+          "hv_lhs": 6.46516275032751,
+          "hv_sobol": 6.598192516886894,
+          "front_pareo": 35
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.554341482926413,
+          "hv_lhs": 6.609081966802132,
+          "hv_sobol": 6.620393838677562,
+          "front_pareo": 28
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.569041148224481,
+          "hv_lhs": 6.542696014976678,
+          "hv_sobol": 6.571953890626663,
+          "front_pareo": 34
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.575328696280994,
+          "hv_lhs": 6.471653627773333,
+          "hv_sobol": 6.48551605907555,
+          "front_pareo": 34
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.612902600383381,
+          "hv_lhs": 6.544132444685136,
+          "hv_sobol": 6.447046713858419,
+          "front_pareo": 25
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t100/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50_lhs",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: Sampler lhs bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.303557229350089,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.266606603041575,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 9
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.395978947139703,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 13
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.740261315451413,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 18
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.303557229350089,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 11
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.41411169916648,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50_lhs/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50_sobol",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: Sampler sobol bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "sobol",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.32205752878642,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.290724455726052,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 12
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.430973006184175,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 15
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.440466750005358,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 17
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.329835083689224,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 9
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.32205752878642,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50_sobol/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50_nsga2",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: Sampler nsga2 bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "nsga2",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.327410221600866,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.234772310968372,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 15
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.394718014461587,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 11
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.823917066610965,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 17
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.327410221600866,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 8
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.393579408107277,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50_nsga2/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50_auto",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: Sampler auto bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "auto",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.327410221600866,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.234772310968372,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 15
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.394718014461587,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 11
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.823917066610965,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 17
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.327410221600866,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 8
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.393579408107277,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50_auto/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50_lhs",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: Sampler lhs bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.76432986353891,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.76432986353891,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 14
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.88904661461375,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 17
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.121495456881387,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 14
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.234283697704036,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 12
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.138027956709392,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 18
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50_lhs/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50_sobol",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: Sampler sobol bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "sobol",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.72106328653712,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.729466417253793,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 11
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.72106328653712,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 20
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.037097424289188,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 19
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.108117120656619,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 18
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.206830867626186,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 24
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50_sobol/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50_nsga2",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: Sampler nsga2 bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "nsga2",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.601467061473699,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.601467061473699,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 19
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.759797876693712,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 18
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.215836795722828,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 14
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.181314988337325,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 22
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.133920813933718,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 16
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50_nsga2/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50_auto",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: Sampler auto bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "auto",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.601467061473699,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.601467061473699,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 19
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.759797876693712,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 18
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.215836795722828,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 14
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.181314988337325,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 22
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.133920813933718,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 16
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50_auto/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50_lhs",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: Sampler lhs bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.475544682011824,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.475544682011824,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 17
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.547751090193385,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 26
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.554857612125831,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 16
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.425082875139333,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 21
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.095354279388943,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 20
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50_lhs/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50_sobol",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: Sampler sobol bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "sobol",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.57365790749864,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.451901674688463,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 19
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.57365790749864,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 18
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.59278392149667,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 18
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.582105050027279,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 26
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.111530234887578,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 19
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50_sobol/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50_nsga2",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: Sampler nsga2 bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "nsga2",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.529705708823455,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.56625202293381,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 19
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.57832484643847,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 15
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.529705708823455,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 20
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.35932023379076,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 32
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.463736902704042,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 12
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50_nsga2/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50_auto",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: Sampler auto bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "auto",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.529705708823455,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.56625202293381,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 19
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.57832484643847,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 15
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.529705708823455,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 20
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.35932023379076,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 32
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.463736902704042,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 12
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50_auto/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50_lhs",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: Sampler lhs bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.475765979660079,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.590729099886159,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 28
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.5093612039168915,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 27
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.358043940909496,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 21
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.475765979660079,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 30
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.400616387082325,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 22
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50_lhs/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50_sobol",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: Sampler sobol bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "sobol",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.53004916005296,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.545057551168026,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 23
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.515855718079006,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 22
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.53004916005296,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 26
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.483271740712532,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 27
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.559571009811127,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 19
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50_sobol/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50_nsga2",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: Sampler nsga2 bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "nsga2",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.512128596655728,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.512128596655728,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 21
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.457403398554154,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 27
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.544341000187588,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 29
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.5004043265731015,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 25
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.576394843427838,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 26
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50_nsga2/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50_auto",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: Sampler auto bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "auto",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.512128596655728,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.512128596655728,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 21
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.457403398554154,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 27
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.544341000187588,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 29
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.5004043265731015,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 25
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.576394843427838,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 26
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50_auto/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50_smsemoa",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.387998472181003,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.377438782622347,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 13
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.42766946677586,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 12
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.276892991032065,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 19
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.387998472181003,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 19
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.443411849396393,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 7
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50_smsemoa/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t100_smsemoa",
+      "case": "ZDT1 d=3, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.37235745022266,
+      "median_hv_lhs": 10.281176869682556,
+      "median_hv_sobol": 10.387767800176794,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.277271971278784,
+          "hv_lhs": 10.252256878123104,
+          "hv_sobol": 10.348404234261379,
+          "front_pareo": 24
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.53700666752066,
+          "hv_lhs": 10.262999774853089,
+          "hv_sobol": 10.355910321058776,
+          "front_pareo": 15
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.811514458496875,
+          "hv_lhs": 10.281176869682556,
+          "hv_sobol": 10.40150063331914,
+          "front_pareo": 26
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.403758617146728,
+          "hv_lhs": 10.34446145148016,
+          "hv_sobol": 10.392096715996095,
+          "front_pareo": 17
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.37235745022266,
+          "hv_lhs": 10.32709346012753,
+          "hv_sobol": 10.387767800176794,
+          "front_pareo": 21
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t100_smsemoa/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50_smsemoa",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.652683278751546,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.750169279368835,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 13
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.652683278751546,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 10
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.170431470515135,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 15
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.279260394344321,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 15
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.280454949605764,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 18
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50_smsemoa/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t100_smsemoa",
+      "case": "ZDT1 d=10, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.834084122799945,
+      "median_hv_lhs": 8.872204857285242,
+      "median_hv_sobol": 8.967630422156075,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.93497135715831,
+          "hv_lhs": 8.872204857285242,
+          "hv_sobol": 9.084527374389896,
+          "front_pareo": 17
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.834084122799945,
+          "hv_lhs": 8.834355083415721,
+          "hv_sobol": 8.881431895427834,
+          "front_pareo": 23
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.112063576538304,
+          "hv_lhs": 8.83099607874901,
+          "hv_sobol": 8.967630422156075,
+          "front_pareo": 17
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.324137257908948,
+          "hv_lhs": 8.959150466890208,
+          "hv_sobol": 8.879343298765447,
+          "front_pareo": 19
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.314673026769281,
+          "hv_lhs": 9.098355419237928,
+          "hv_sobol": 9.103489817469478,
+          "front_pareo": 24
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t100_smsemoa/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50_smsemoa",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.544587345842265,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.399425856748808,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 22
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.544587345842265,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 19
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.56936977618037,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 17
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.61348964808622,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 31
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.407988667246611,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 13
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50_smsemoa/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t100_smsemoa",
+      "case": "Nuisance d=10, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.591808866647403,
+      "median_hv_lhs": 10.59954308180988,
+      "median_hv_sobol": 10.611098537401132,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.61232990520285,
+          "hv_lhs": 10.612323179847976,
+          "hv_sobol": 10.614667928391277,
+          "front_pareo": 25
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.591808866647403,
+          "hv_lhs": 10.598457640709787,
+          "hv_sobol": 10.61221556939711,
+          "front_pareo": 21
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.64564671466503,
+          "hv_lhs": 10.585962222123069,
+          "hv_sobol": 10.607533092291368,
+          "front_pareo": 29
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.238426879704296,
+          "hv_lhs": 10.59954308180988,
+          "hv_sobol": 10.606057625872568,
+          "front_pareo": 31
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.203584686203532,
+          "hv_lhs": 10.599697234773826,
+          "hv_sobol": 10.611098537401132,
+          "front_pareo": 23
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t100_smsemoa/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50_smsemoa",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.534265222393066,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.500953342292665,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 28
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.386458129211473,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 25
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.534265222393066,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 27
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.580898761725349,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 31
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.5716389056968225,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 22
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50_smsemoa/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t100_smsemoa",
+      "case": "Multimodal d=3, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "smsemoa",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.605957701940908,
+      "median_hv_lhs": 6.542696014976678,
+      "median_hv_sobol": 6.571953890626663,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.605957701940908,
+          "hv_lhs": 6.46516275032751,
+          "hv_sobol": 6.598192516886894,
+          "front_pareo": 48
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.617229629638951,
+          "hv_lhs": 6.609081966802132,
+          "hv_sobol": 6.620393838677562,
+          "front_pareo": 36
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.579744300690169,
+          "hv_lhs": 6.542696014976678,
+          "hv_sobol": 6.571953890626663,
+          "front_pareo": 36
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.534050716081489,
+          "hv_lhs": 6.471653627773333,
+          "hv_sobol": 6.48551605907555,
+          "front_pareo": 35
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.673627231522923,
+          "hv_lhs": 6.544132444685136,
+          "hv_sobol": 6.447046713858419,
+          "front_pareo": 41
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t100_smsemoa/fig"
+    }
+  ]
+}

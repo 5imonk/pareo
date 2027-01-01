@@ -22,6 +22,7 @@ Regionsbasierte **Pareto-Hyperparametersuche** für genau zwei KPIs über einen 
 | [REFERENZEN.md](REFERENZEN.md) | Literatur, Software und Links |
 | [AGENTS.md](AGENTS.md) | Kurzkontext für Beiträge und Agenten |
 | [trials/](trials/) | Messberichte und Protokolle zu Mock-/Live-Läufen |
+| [benches/README.md](benches/README.md) | Inventar lokaler Mock-Benches: Case, Status, Illustration |
 
 ## Build und CLI
 
@@ -36,6 +37,7 @@ pareo plan-round     --scenario <scenario.json> --out-dir out --round-index <k+1
 pareo run-shard      --scenario <scenario.json> --out-dir out --round-index 0 --shard-index 0 [--mock-eval]
 pareo merge-round    --scenario <scenario.json> --out-dir out --round-index 0 [--mock-eval]
 pareo run-local      --scenario <scenario.json> --out-dir out --rounds N [--mock-eval]
+pareo run-baseline   --scenario <scenario.json> --out-dir out --budget N --sampler lhs|sobol [--mock-eval]
 ```
 
 - `MOCK_EVAL=1` wirkt wie `--mock-eval` und ersetzt das Eval durch deterministische Mock-Werte (ohne externen Prozess).
@@ -54,7 +56,7 @@ Ein Szenario ist eine JSON-Datei. Die wichtigsten Felder:
 - **`repeat_aggregation`:**
   - Legacy `source = "eval"`: Das Eval liefert bereits aggregierte Werte (`repeat_rows = "aggregated"`, typischerweise `repeat_agg = "identity"`); `eval.invocation`/`eval.forbidden_args` werden ignoriert.
   - v2 `source = "pareo"`: Pflicht sind `eval.repeat_rows = "per_seed"` und ein `{seed}`-Platzhalter in `eval.args`. Jeder Seed-Subprozess schreibt genau eine CSV-Zeile unter `trial-<t>/seed-<s>/`. Datei-/CSV-Syntaxfehler (CSV fehlt/unlesbar, Exit ≠ 0) werden `eval_error`; eine lesbare CSV mit fehlender Zielspalte, falscher Zeilenanzahl oder NaN/Inf-Werten wird `invalid_metric`. Aggregiert wird pro Objective über `per_objective` (Fallback: `repeat_agg`/`repeat_agg_param`, Default `0.5`). Unterstützt werden `median`, `mean`, `min`, `max`, `best`, `worst`, `penalized-median`, `mean-std`, `cvar`, `lower-bound` sowie `identity`/`eval` (Passthrough nur bei einer Zeile/K=1). Parameter müssen endlich und ≥ 0 sein, `cvar` in `(0, 1]`; `min`/`max` sind wörtlich, die übrigen Aggregatoren sense-aware. Für ein `elapsed_s`-Objective ist `mean` empfohlen.
-- **`sampler` / `sampler_threshold`:** `lhs` (Default), `sobol`, `nsga2` oder `auto`; `auto` nutzt Sobol bis einschließlich `sampler_threshold` (Default 32) und darüber NSGA-II (mindestens 4 Trials/Shard).
+- **`sampler` / `sampler_threshold`:** `lhs` (Default), `sobol`, `nsga2`, `smsemoa` oder `auto`; `auto` nutzt Sobol bis einschließlich `sampler_threshold` (Default 32) und darüber NSGA-II (mindestens 4 Trials/Shard). `smsemoa` ist ein optionaler steady-state HV-Sampler für große Shards; unter 4 Trials/Shard Fallback Sobol.
 - **`pareto`:** `epsilon` (Laumanns-ε), optional `epsilon_auto` (`factor`, `min_trials`, optional `max`), `hv_scale` (`running` oder `fixed_after_round` mit `hv_scale_fixed_after_round`).
 - **`eval_timing`:** `expected_trial_elapsed_s`, `trial_timeout_s`, `shard_wall_budget_s`, `shard_job_timeout_s` (Default 21600 = 6 h; Workflow-`timeout-minutes` wird daraus abgeleitet), `trials_per_shard`, `trials_per_shard_mode` (`fixed` oder `auto`; `auto` schätzt aus Archiv-`p95(elapsed_s)` ab `use_archive_p95_after_round`).
 - **`max_regions`, `max_evals`, `stop`, `dataset.rel_path`, `scenario_seed`, `fill_regions`:** Regionen-/Budgetgrenzen, Stopp-Kriterien, Datensatzdatei für Validierung/Hash, Proposal-RNG-Seed und optionales Auffüllen freier Slots.
@@ -67,9 +69,10 @@ Das vollständige Schema steht in [`KONZEPT.md`](KONZEPT.md) §5 und §16; jedes
 cargo test                              # Kern + MockEvalBackend, ohne externes Eval
 python3 tests/test_ci_prepare_data.py   # Cut-/Provider-Auflösung für die Referenz-CI
 python3 tests/test_ci_scripts.py        # Szenario-Patcher, Pfadnormalisierung, Archivsuche, Artifact-Staging
+python3 scripts/bench_local.py          # lokale Mock-Benches + Illustration, Inventar benches/README.md
 ```
 
-Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-Gruppen, Timeouts, Aggregation, Provenance, den Mock-E2E-Lauf, das G20-Gate und den multimodalen Stresstest P3-8 ab. Der Mock-CI-Workflow `.github/workflows/pareo-mock.yml` läuft mit `MOCK_EVAL=1` (2 Regionen × 5 Trials) und braucht kein externes Eval. Protokolle: [`trials/G20.md`](trials/G20.md), [`trials/P38.md`](trials/P38.md).
+Die Integrationstests unter `tests/` decken unter anderem Eval-Vertrag, v2-Seed-Gruppen, Timeouts, Aggregation, Provenance, den Mock-E2E-Lauf, das G20-Gate und den multimodalen Stresstest P3-8 ab. Der Mock-CI-Workflow `.github/workflows/pareo-mock.yml` läuft mit `MOCK_EVAL=1` (2 Regionen × 5 Trials) und braucht kein externes Eval. Protokolle: [`trials/G20.md`](trials/G20.md), [`trials/P38.md`](trials/P38.md). Lokale Messsuite mit Illustration: [`benches/README.md`](benches/README.md), letzter Lauf [`trials/BENCH.md`](trials/BENCH.md).
 
 ## GitHub Actions
 

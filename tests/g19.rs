@@ -43,6 +43,7 @@ fn sampler_modes_are_recorded_and_deterministic() {
         ("sobol", 32, "sobol"),
         ("auto", 4, "nsga2"),
         ("auto", 8, "sobol"),
+        ("smsemoa", 32, "smsemoa"),
     ];
     for (req, threshold, expected) in cases {
         let tmp = tempfile::tempdir().unwrap();
@@ -100,6 +101,14 @@ fn unknown_sampler_fails_validation() {
 fn nsga2_fallback_warns_below_four_trials() {
     let tmp = tempfile::tempdir().unwrap();
     let scenario = write_scenario(tmp.path(), "g19_small", "nsga2", 32, 3, 1, 1);
+    let report = pareo::orchestrator::validate_space(&scenario, false, true).unwrap();
+    assert!(report.warnings.iter().any(|w| w.contains("Fallback sobol")));
+}
+
+#[test]
+fn smsemoa_fallback_warns_below_four_trials() {
+    let tmp = tempfile::tempdir().unwrap();
+    let scenario = write_scenario(tmp.path(), "g19_sms_small", "smsemoa", 32, 3, 1, 1);
     let report = pareo::orchestrator::validate_space(&scenario, false, true).unwrap();
     assert!(report.warnings.iter().any(|w| w.contains("Fallback sobol")));
 }

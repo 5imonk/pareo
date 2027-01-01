@@ -24,7 +24,7 @@ Unbekannte JSON-Felder ignoriert Serde. Insbesondere die früheren Felder `eval.
 | `content_sha256` | `null` | Fallback für den linken Teil. Sind `data_repo_sha` **und** `content_sha256` leer und ist `rel_path` lokal auflösbar, berechnet `Scenario::load` automatisch den SHA-256 der Datei. Ohne Mock muss `validate-space` mindestens einen SHA/Fingerprint haben. |
 | `dataset_id` | `null` | Optionaler Suffix im Fingerprint, z. B. für mehrere Varianten desselben Pfads. |
 
-`dataset_fingerprint` ist ohne Mock `{data_repo_sha \| content_sha256}:{normalized_rel_path}[:{dataset_id}]`, im Mock `mock:{scenario_slug}[:{dataset_id}]` für Default-ZDT1 und `mock:{scenario_slug}:multimodal[:{dataset_id}]` bei `eval.mock_model=multimodal`. Er geht in `param_hash` und jede Trial-Zeile ein. Ein Wechsel von `space_version`, `dataset_fingerprint`, `eval_identity` oder `scenario_slug` bei bestehendem Archiv bricht ab (Archiv-Identitätsprüfung in Plan/Merge).
+`dataset_fingerprint` ist ohne Mock `{data_repo_sha \| content_sha256}:{normalized_rel_path}[:{dataset_id}]`, im Mock `mock:{scenario_slug}[:{dataset_id}]` für Default-ZDT1 und `mock:{scenario_slug}:{mock_model}[:{dataset_id}]` bei jedem anderen `eval.mock_model`. Er geht in `param_hash` und jede Trial-Zeile ein. Ein Wechsel von `space_version`, `dataset_fingerprint`, `eval_identity` oder `scenario_slug` bei bestehendem Archiv bricht ab (Archiv-Identitätsprüfung in Plan/Merge).
 
 ## 2. Suchraum
 
@@ -64,7 +64,7 @@ Nur kontinuierliche `search`-Dims (`range`, `log_range`, `log_int`, `log_list`) 
 | Feld | Default | Wirkung / Wechselwirkung |
 |------|---------|--------------------------|
 | `binary` | `null` | Eval-Binary. Ohne Mock (`--mock-eval`/`MOCK_EVAL=1`) in `validate-space`/`run-shard` Pflicht; kein Default-Binary. Relative Pfade sind riskant, weil das Eval mit Arbeitsverzeichnis im Trial-/Seed-Ordner läuft; absolute Pfade empfohlen. Der Referenz-Workflow setzt es auf das gebaute Toolchain-Binary. |
-| `mock_model` | `zdt1` | Nur im Mock: `zdt1` (invertiertes ZDT1-Segment, G20) oder `multimodal` (vier Becken, P3-8). `multimodal` erwartet mindestens drei `search`-Parameter; sonst warnt `validate-space`. Ohne Mock ohne Wirkung. |
+| `mock_model` | `zdt1` | Nur im Mock: `zdt1` (invertiertes ZDT1-Segment, G20), `multimodal` (vier Becken, P3-8), `zdt3` (unterbrochene Front), `list_basin` (`list` wählt das Becken), `zdt1_nuisance` (ZDT1 nur auf den ersten zwei Suchdims). `multimodal` erwartet mindestens drei `search`-Parameter; `list_basin` zwei kontinuierliche plus eine `search`-`list`; sonst warnt `validate-space`. Mock-Koordinaten nutzen dieselbe `[0,1]`-Kodierung wie die Trust-Box. Ohne Mock ohne Wirkung. |
 | `args` | `[]` | Explizite Argumente vor den automatisch angehängten Parameter-Flags. Platzhalter: `{out_dir}` (Arbeitsverzeichnis des Subprozesses; bei v2 der **Seed-Ordner**), `{<param>}` (aufgelöster Wert jedes deklarierten `space.specs`-Params), `{seed}` (nur v2, numerischer Seed). Unbekannte, leere oder unbalancierte Platzhalter sind Validierungsfehler. Danach hängt Pareo alle Params als `--<name-mit-bindestrichen> <wert>` an, sofern `"args"` nicht schon `--<flag>` oder `--<flag>=…` enthält. |
 | `csv` | `"summary.csv"` | CSV-Dateiname relativ zum Arbeitsverzeichnis des Subprozesses (Legacy: `trial-<t>/`; v2: `seed-<s>/`). |
 | `csv_columns` | `null` | Optionale Deklaration der erwarteten Spalten. Fehlt sie, warnt `validate-space`; ist sie gesetzt, müssen beide Objective-Namen enthalten sein (sonst Fehler). Der Parser sucht die Objective-Spalten im CSV-Header und klassifiziert fehlende Spalten als `invalid_metric`. |
@@ -132,12 +132,13 @@ Alle Aggregatoren außer `identity`/`eval` und den wörtlichen `min`/`max` werde
 
 | Feld | Default | Wirkung / Wechselwirkung |
 |------|---------|--------------------------|
-| `sampler` | `"lhs"` | `lhs`, `sobol`, `nsga2` oder `auto` (Parsing ohne Groß-/Kleinschreibung). Unbekannter Wert ist Validierungsfehler. |
+| `sampler` | `"lhs"` | `lhs`, `sobol`, `nsga2`, `smsemoa` oder `auto` (Parsing ohne Groß-/Kleinschreibung). Unbekannter Wert ist Validierungsfehler. |
 | `sampler_threshold` | `32` | Muss ≥ 1 sein. Bei `auto`: Sobol bis einschließlich `trials_per_shard ≤ sampler_threshold`; darüber NSGA-II, sofern mindestens 4 Trials/Shard. |
 
 - **`lhs`:** Latin-Hypercube in der jeweiligen Box; deterministisch aus `shard_seed`.
 - **`sobol`:** Owen-gescramblete Sobol-Folge (`sobol_burley`), deterministisch aus `shard_seed`.
 - **`nsga2`:** lokaler 2-Ziel-NSGA-II-Operator pro Split (Refine- und Wide-Box getrennt): initiale LHS-Population, schnelle nichtdominierte Sortierung, Crowding, SBX/Polynom-Mutation; Population ca. halbes Split-Budget. Nur `ok`-Trials gehen in die Population ein, Fehler/Dedup verbrauchen dennoch Generation-Slots. Bei weniger als 4 Trials/Shard fällt `nsga2` mit Warnung auf Sobol zurück.
+- **`smsemoa`:** lokaler 2-Ziel-SMS-EMOA pro Split, steady-state `(μ+1)`: initiale LHS-Population `μ ≈ budget/2`, danach je ein Nachkomme (SBX/Polynom-Mutation) in der Box. Ist die Population größer als `μ`, fällt zuerst die schlechteste Front; bei mehreren Punkten dort der kleinste 2D-HV-Beitrag (`hv_contribution`). Nur `ok`-Trials gehen in die Population. Bei weniger als 4 Trials/Shard fällt `smsemoa` mit Warnung auf Sobol zurück. Default bleibt `lhs`; `auto` schaltet nicht auf SMS-EMOA.
 - **`auto`:** löst pro Shard anhand der **aufgelösten** Trial-Anzahl `n_trials` auf: `n_trials > sampler_threshold && n_trials ≥ 4` ⇒ NSGA-II, sonst Sobol. Die Auflösung erfolgt nach `trials_per_shard_mode` (Abschnitt 7).
 - Der effektive Algorithmus, der angeforderte Wert und die geplante Trial-Anzahl stehen in `shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`). Die tatsächliche Trial-Anzahl kann durch das Shard-Budget oder Timeout kleiner sein.
 
@@ -269,6 +270,7 @@ Alle Felder sind optional (`null` = deaktiviert). Nach jedem Merge werden alle p
 | `run-shard` | `--scenario`, `--out-dir out`, `--round-index <k>`, `--shard-index <i>` (beide Pflicht), `--seed <u64>`, `--mock-eval` | Lädt `plan.json`, prüft Binary/Datensatz (ohne Mock), führt die Shard-Trials bis Budget/Ende aus und schreibt `round-<k>/shard-<i>/trials.csv` + `shard_meta.json`. Bei `i ≥ n_regions`: Noop (Header-only-CSV, `shard_meta.status="noop"`, Exit 0). |
 | `merge-round` | `--scenario`, `--out-dir out`, `--round-index <k>` (Pflicht), `--seed <u64>`, `--mock-eval`, `--round-start-unix-s <s>` | Liest `plan.json` und Shard-CSVs, prüft Vor-Archiv/Identität, dedupliziert, aktualisiert `global/` und `round-<k>/`, erzeugt `next_regions.json`, `merge_meta.json` und Stopp-Entscheidung. `--round-start-unix-s` überschreibt den Rundenstart für `round_wall_s` (Workflows: Workflow-Run-Start; sonst `plan.json.started_at_unix_s`). |
 | `run-local` | `--scenario`, `--out-dir out`, `--rounds 2`, `--seed <u64>`, `--mock-eval` | Führt Runden sequenziell aus (Plan, alle Shards, Merge) und bricht vorzeitig bei `stop_recommended=true` ab. |
+| `run-baseline` | `--scenario`, `--out-dir out`, `--budget <n>` (Pflicht), `--sampler lhs` (`lhs` oder `sobol`), `--seed <u64>`, `--mock-eval` | Globales LHS- oder Sobol-Design mit festem Eval-Budget. Schreibt `trials.csv` und `baseline_meta.json`. Für lokale Benches neben `run-local`. |
 
 `--mock-eval` und die Umgebungsvariable `MOCK_EVAL=1` sind äquivalent; im Mock-Modus werden kein Eval-Prozess und keine Datensatzdatei benötigt. `--seed` überschreibt `scenario_seed` in der jeweiligen Phase; für reproduzierbare manuelle Läufe in allen Phasen gleich setzen.
 

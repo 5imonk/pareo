@@ -2,7 +2,7 @@
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo und im Dashboard-Writer umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16, §16.8). In `sdo-eval` sind Writer, Trial-Meta-Flags in `eval.args`, Token-Dispatch und `#pareo-report` vorhanden. Restlücke dort: ein CI-Pull ohne lokales `run.json` öffnet keinen Eval-Lauf; Seed-Reports bleiben außerhalb der schlanken Artefakte. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix. G4 (`bound_lists`), `split` und G13 (`plan-round --from-round`) sind umgesetzt (§16.10).
+**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|smsemoa|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo und im Dashboard-Writer umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16, §16.8). In `sdo-eval` sind Writer, Trial-Meta-Flags in `eval.args`, Token-Dispatch und `#pareo-report` vorhanden. Restlücke dort: ein CI-Pull ohne lokales `run.json` öffnet keinen Eval-Lauf; Seed-Reports bleiben außerhalb der schlanken Artefakte. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix. G4 (`bound_lists`), `split` und G13 (`plan-round --from-round`) sind umgesetzt (§16.10).
 
 ---
 
@@ -337,11 +337,11 @@ Merge-Heuristiken (§6.5) sind an **abgeschlossene GA-Runs** gekoppelt, nicht an
 | Phase | Verhalten |
 |-------|-----------|
 | **v1 Kern** | Sobol/LHS im Sampling-Split unten. Ein lokaler 2D-Filter im Shard ist nur Logging; Front und Archiv entstehen im Merge |
-| **Wiederbesuch** | Optional SMS-EMOA / ParEGO mit Pop ≤ Budget |
+| **Wiederbesuch** | Optional `sampler=smsemoa` (steady-state HV) mit Pop ≤ Split-Budget; ParEGO bleibt zurückgestellt |
 
 **Budget:** Default `trials_per_shard = 15` (CI: 5). Produktiv: **hunderte bis tausende** Trials pro Shard möglich, wenn `eval_timing.profile=fast` (§5.4). `trials_per_shard_mode=auto` nutzt `shard_wall_budget_s` und `expected_trial_elapsed_s` bzw. Archiv-`p95`. Pro Runde und Region gilt **ein** geplantes Batch — kein inneres TuRBO mit GP; bei großem Budget optional SMS-EMOA (§6.2 oben).
 
-**Sampler (G19, v1.1):** `sampler: lhs | sobol | nsga2 | auto` (Default `lhs`), `sampler_threshold` (Default **32**). `auto` nutzt Sobol bis einschließlich Schwellwert und NSGA-II oberhalb (mindestens 4 Trials/Shard); `nsga2` fällt unter 4 Trials/Shard mit Warnung auf Sobol zurück. `sobol` ist eine Owen-gescramblete Sobol-Folge (`sobol_burley`, deterministisch aus `shard_seed`), `lhs` bleibt Latin Hypercube. NSGA-II ist ein leichter lokaler 2-Objektiv-Operator pro Split (fast non-dominated sorting, Crowding, SBX/Polynom-Mutation, `μ ≈ budget/2`); nur `ok`-Trials kommen in die Population, Fehler/Dedup verbrauchen Generation-Slots. Der effektive Sampler wird pro Shard in `shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`) geloggt. Mock-Benchmark bei Mini-Budget (§14.7, `trials/g19_mock.md`): NSGA-II ist dort nicht automatisch besser als Sobol/LHS; `auto` bleibt konservativ.
+**Sampler (G19, v1.1):** `sampler: lhs | sobol | nsga2 | smsemoa | auto` (Default `lhs`), `sampler_threshold` (Default **32**). `auto` nutzt Sobol bis einschließlich Schwellwert und NSGA-II oberhalb (mindestens 4 Trials/Shard); `nsga2` und `smsemoa` fallen unter 4 Trials/Shard mit Warnung auf Sobol zurück. `sobol` ist eine Owen-gescramblete Sobol-Folge (`sobol_burley`, deterministisch aus `shard_seed`), `lhs` bleibt Latin Hypercube. NSGA-II ist ein leichter lokaler 2-Objektiv-Operator pro Split (fast non-dominated sorting, Crowding, SBX/Polynom-Mutation, `μ ≈ budget/2`); nur `ok`-Trials kommen in die Population, Fehler/Dedup verbrauchen Generation-Slots. SMS-EMOA ist der optionale steady-state `(μ+1)`-Operator mit derselben Box und demselben `μ`; nach jedem `ok`-Trial fällt die schlechteste Front, sonst der kleinste 2D-HV-Beitrag (`moo::hv_contribution`). `auto` bleibt bei NSGA-II und schaltet nicht auf SMS-EMOA. Der effektive Sampler wird pro Shard in `shard_meta.json` (`sampler`, `sampler_requested`, `trials_per_shard_planned`) geloggt. Mock-Benchmark bei Mini-Budget (§14.7, `trials/g19_mock.md`): NSGA-II ist dort nicht automatisch besser als Sobol/LHS; `auto` bleibt konservativ.
 
 **Sampling-Split (G2, eine `region_id` pro Shard):** Anteile `refine_fraction` / `wide_fraction` (Default **0.65 / 0.35**, Summe 1):
 
@@ -830,7 +830,7 @@ Maske:
 - Erlaubte Dashboard-Objectives: Qualitäts-KPIs, `elapsed_s`, `ts`, sowie die Hyperparameter-Spalten `target_sampling_rate` (Label `rate`) und `k`. Sense-Default für `k` und `rate`: `min`
 - Ein Hyperparameter-Objective muss in der Maske zusätzlich `search` sein; sonst lehnt Play ab. Die Prüfung gehört nach `sdo-eval`. Der Pareo-Kern bleibt namensunabhängig und liest nur die deklarierten CSV-Spalten
 - `scenario_slug`, `max_regions`, `trials_per_shard`, `eval_timing`, `pareto.epsilon`, Stopp-Liste, `seed_base`, `n_repeats`
-- v1.1-Felder im One-shot: `sampler` (`lhs` Default / `sobol` / `nsga2` / `auto`), `sampler_threshold` (Default 32), optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`); manuelles `pareto.epsilon` bleibt Fallback. `eval.invocation` wird nicht geschrieben
+- v1.1-Felder im One-shot: `sampler` (`lhs` Default / `sobol` / `nsga2` / `smsemoa` / `auto`), `sampler_threshold` (Default 32), optional `pareto.epsilon_auto` (`factor`/`min_trials` Default 0.25/5, optional `max`); manuelles `pareto.epsilon` bleibt Fallback. `eval.invocation` wird nicht geschrieben
 - Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`
 - Suchraum heute: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**. `log_int` erlaubt jede ganze Zahl in `[lo, hi]`. Zielmaske: Add-Liste statt Stern, feste Werte im Param-Editor
 - Feste Hyperparameter als `role: fixed` in `space.specs`
@@ -855,7 +855,7 @@ Bericht in `sdo-eval`: `#pareo-report` zeigt HV-Verlauf, 2D-Front, Archiv, Stopp
 | `region` | Δ-HV (G3), `next_regions` (G2), Overlap, UCB, `HV_contrib_2d′` |
 | `merge` | Archiv: Dominanz + Tie-Break (G11); kumulative Front |
 | `stop` | jede Policy isoliert |
-| `mock_eval` | KPIs als Funktion der Params; Default ZDT1, optional `eval.mock_model=multimodal` (P3-8) |
+| `mock_eval` | KPIs als Funktion der Params; Default ZDT1, optional `multimodal` (P3-8), `zdt3`, `list_basin`, `zdt1_nuisance`. Kodierung wie die Trust-Box |
 
 ### 12.2 CI
 
@@ -908,7 +908,7 @@ Bericht in `sdo-eval`: `#pareo-report` zeigt HV-Verlauf, 2D-Front, Archiv, Stopp
 | Aspekt | v1 (Zielbild) | Bewusst später / außerhalb |
 |--------|----------------|----------------------------|
 | **Infrastruktur** | GitHub Actions Modell B (§10.0); Zustand = Artifacts + CSV | Always-on Study-DB, Ray-Head, K8s-Operator |
-| Shard-Suche | Sobol/LHS (Split Refine/Wide); optional SMS-EMOA bei großem `trials_per_shard` (G19: nicht automatisch besser bei Mini-Budget) | GP, EHVI/qNEHVI |
+| Shard-Suche | Sobol/LHS (Split Refine/Wide); optional NSGA-II oder `smsemoa` bei großem `trials_per_shard` (G19: nicht automatisch besser bei Mini-Budget) | GP, EHVI/qNEHVI |
 | Trust Regions | **Merge-gesteuerte** Boxen: `L` expand/shrink/terminieren, Refine+`parent_box`, `split` mit zwei Slots, §6.5 | TR mit Surrogat (NOSTRA [2025](https://arxiv.org/abs/2508.16476), MORBES 2024) |
 | Lernen über Shards | Nur **nach** Merge (Archiv, kumulative Front) | Parallele TR-Koordination wie MORBO innerhalb einer Runde |
 | Ziele | Genau **zwei** KPIs, 2D-ND | 3+ Ziele, generisches HV |
@@ -942,7 +942,7 @@ Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort 
 | G16 | **Latenz / Timeouts** | Fast vs. slow Evals; Job-Kill | **geschlossen v1** — §5.4; hosted 6h-Kappe, Slow 6–24h nur `self_hosted` |
 | G17 | **Noisy / Seed-Varianz** | NOSTRA, BO mit intrinsischem Noise | **geschlossen v1, optional v1.1** — Aggregatoren §5.2 + Laumanns-`pareto.epsilon` §7.1; `pareto.epsilon_auto` aus Archiv-Std §7.1; probabilistisches PF **v2** |
 | G18 | **Multi-Fidelity** | MO-ASHA, Hyperband MO | **bewusst außerhalb v1** — kein `--n-repeats`-Rung-Scheduler; später wenn Fidelity im Szenario |
-| G19 | **Shard-adaptive Suche** | Nevergrad/pymoo NSGA-II bei großem Budget | **umgesetzt v1.1** — `sampler: lhs \| sobol \| nsga2 \| auto` + `sampler_threshold` §6.2; NSGA-II/2D-Operator optional, Default LHS; Mock-Benchmark `trials/g19_mock.md` (§14.7) |
+| G19 | **Shard-adaptive Suche** | Nevergrad/pymoo NSGA-II bei großem Budget | **umgesetzt v1.1** — `sampler: lhs \| sobol \| nsga2 \| smsemoa \| auto` + `sampler_threshold` §6.2; NSGA-II und SMS-EMOA optional, Default LHS; Mock-Benchmark `trials/g19_mock.md` (§14.7) |
 | G20 | **Empirie / Regression** | Ohne Ground-Truth PF unklar ob Merge hilft | **Gate vor erstem produktivem Eval-GA** — Mock, mehrere feste Seeds, gleiches Budget: Median-HV(Pareo voll) ≥ Median-HV(global Sobol/LHS); Ablation `w_hv=0` darf nicht klar besser sein. Kein Optuna-Vergleich, kein Paper-Niveau (§14.7). Plumbing-CI 2×5 bleibt getrennt. |
 | G21 | **Nicht-stationäre HV-Skalierung** | Archiv-Min/Max verschiebt normiertes HV / `hv_eps` | **geschlossen v1** — `hv_scale` §8.1; Default `running`; **Produktion:** `fixed_after_round: 0`; `scale_delta`-Warnung in `merge_meta` (Implementierung) |
 | G22 | **Lexikographischer Tie-Break** | `objectives[0]` bricht Pareto-Neutralität bei Dedup | **geschlossen v1** — §5.1, §7; Dashboard-Label „Tie-Break-Präferenz“ |
@@ -1030,13 +1030,17 @@ G20 bleibt das unimodale Produktions-Gate. P3-8 ergänzt eine zweite, billige 2-
 4. **Bestehen:** das gute Becken liegt auf jedem Seed auf der Front; Runde 0 deckt den Raum; nach Runde 0 sinkt der Anteil in den schlechten Boxen; `w_hv=0` ist nicht klar besser. Der HV-Vergleich gegen globales Sampling ist eine Messgröße, kein zweites Produktions-Gate.
 5. Ergebnis nach `trials/p38_multimodal.json`. Default-Mock bleibt ZDT1; `mock_model` wirkt nur mit `--mock-eval` / `MOCK_EVAL=1`.
 
+#### Lokale Messsuite mit Illustration
+
+Neben G20/P3-8 gibt es lokale Mock-Benches ohne GA: `python3 scripts/bench_local.py`. Jede Fläche hat einen Case, eine Illustration (Zielraum, Entscheidungsraum, Anytime-HV) und einen Status im Inventar [`benches/README.md`](benches/README.md). Die erste Welle misst 2D-Illustration, ZDT1 mit 3 und 10 relevanten Dims, irrelevante Dims (`zdt1_nuisance`), Multimodalität, ZDT3, gemischte Log-/Integer-Typen und `list_basin`. Baseline ist `pareo run-baseline` (LHS/Sobol). Offene Cases stehen im Inventar. Die Suite ist Messung, kein zweites Produktions-Gate. Letzter Lauf: [`trials/BENCH.md`](trials/BENCH.md).
+
 #### v1.1 / v2 Prioritäten (G18–G20, G13)
 
 | Prio | Gap | Richtung |
 |------|-----|----------|
 | Hoch | G20 | Mock-Gate vor erstem produktivem Eval-GA: Median-HV vs. Sobol, Ablation `w_hv=0` (§14.7) |
 | Mittel | G23 | Auto-Chain im Merge (§16.9); Fallback `scripts/run_until_stop.sh` und Checkliste `round_index` + `prior_workflow_run_id` |
-| Mittel | G19 | umgesetzt v1.1: `sampler: lhs \| sobol \| nsga2 \| auto` + `sampler_threshold`; Mock-Benchmark `trials/g19_mock.md` |
+| Mittel | G19 | umgesetzt v1.1: `sampler: lhs \| sobol \| nsga2 \| smsemoa \| auto` + `sampler_threshold`; Mock-Benchmark `trials/g19_mock.md` |
 | Mittel | G17 | umgesetzt v1.1: optionales `pareto.epsilon_auto` aus Archiv-Varianz |
 | Mittel | G25 | Toolchain-Cache (`actions/cache`, SHA-Key) umgesetzt v1.1; Docker-Image optional |
 | Niedrig | G18 | Fidelity-Feld im Szenario (MO-ASHA-artig) |
@@ -1156,7 +1160,7 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - [x] Mock-Benchmark + Score-Ablations + `moo` ε-Tests (G17, G20-Gate vor erstem Eval-GA, §14.7)
 - [x] Dashboard-Erweiterung in `sdo-eval` (`#pareo`, Remote-only, schreibt nach `pareo/ci/scenarios/`)
 - [x] v1.1: `validate-space --probe`, `trials_per_shard_mode=auto` (Archiv-`p95`), `fill_regions`, `hv_patience`/`hv_eps`-Semantik, `scale_delta`-Warnung, `run_id` pro Runde, `scripts/run_until_stop.sh` (G23), Toolchain-Cache (G25)
-- [x] v1.1: Shard-Sampler `lhs|sobol|nsga2|auto` + `sampler_threshold` (G19, Mock-Benchmark), optionales `pareto.epsilon_auto` (G17); G26 geschlossen (beliebige Evals, keine `eval.invocation`-/Arg-Prüfung)
+- [x] v1.1: Shard-Sampler `lhs|sobol|nsga2|smsemoa|auto` + `sampler_threshold` (G19, Mock-Benchmark), optionales `pareto.epsilon_auto` (G17); G26 geschlossen (beliebige Evals, keine `eval.invocation`-/Arg-Prüfung)
 - [x] v2 (Pareo-Kern): Seed-Hoheit **A** umgesetzt (§16): `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`, Provenance/Hash, Validierung, Mock/Tests
 - [x] v2 (Dashboard `sdo-eval`): `#pareo` schreibt v2-Szenarien (`{seed}`, `source=pareo`, `per_seed`, `per_objective`) und entfernt Legacy-`eval.invocation`. Meta-Flags, Token-Dispatch und `#pareo-report` sind vorhanden
 - [x] v2: Auto-Chain in GitHub Actions (§16.9): ein Run pro Runde, Merge dispatcht die Folgerunde bis `stop_recommended`

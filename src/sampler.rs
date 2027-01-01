@@ -8,6 +8,7 @@ pub enum SamplerRequest {
     Lhs,
     Sobol,
     Nsga2,
+    SmsEmoa,
     Auto,
 }
 
@@ -17,6 +18,7 @@ impl SamplerRequest {
             "lhs" => Some(Self::Lhs),
             "sobol" => Some(Self::Sobol),
             "nsga2" => Some(Self::Nsga2),
+            "smsemoa" => Some(Self::SmsEmoa),
             "auto" => Some(Self::Auto),
             _ => None,
         }
@@ -27,12 +29,13 @@ impl SamplerRequest {
             Self::Lhs => "lhs",
             Self::Sobol => "sobol",
             Self::Nsga2 => "nsga2",
+            Self::SmsEmoa => "smsemoa",
             Self::Auto => "auto",
         }
     }
 
     /// Resolve `auto` with the shard trial budget threshold (default 32).
-    /// `nsga2` with less than 4 trials per shard falls back to `sobol`.
+    /// `nsga2` / `smsemoa` with less than 4 trials per shard falls back to `sobol`.
     pub fn resolve(self, n_trials: u32, threshold: u32) -> SamplerAlgorithm {
         match self {
             Self::Lhs => SamplerAlgorithm::Lhs,
@@ -40,6 +43,13 @@ impl SamplerRequest {
             Self::Nsga2 => {
                 if n_trials >= 4 {
                     SamplerAlgorithm::Nsga2
+                } else {
+                    SamplerAlgorithm::Sobol
+                }
+            }
+            Self::SmsEmoa => {
+                if n_trials >= 4 {
+                    SamplerAlgorithm::SmsEmoa
                 } else {
                     SamplerAlgorithm::Sobol
                 }
@@ -60,6 +70,7 @@ pub enum SamplerAlgorithm {
     Lhs,
     Sobol,
     Nsga2,
+    SmsEmoa,
 }
 
 impl SamplerAlgorithm {
@@ -68,7 +79,12 @@ impl SamplerAlgorithm {
             Self::Lhs => "lhs",
             Self::Sobol => "sobol",
             Self::Nsga2 => "nsga2",
+            Self::SmsEmoa => "smsemoa",
         }
+    }
+
+    pub fn is_online(self) -> bool {
+        matches!(self, Self::Nsga2 | Self::SmsEmoa)
     }
 }
 
@@ -118,7 +134,7 @@ pub fn batch_in_box(
             let seed = rng.gen::<u64>();
             sobol_in_box(n, b, seed)
         }
-        SamplerAlgorithm::Nsga2 => Vec::new(),
+        SamplerAlgorithm::Nsga2 | SamplerAlgorithm::SmsEmoa => Vec::new(),
     }
 }
 
@@ -425,6 +441,189 @@ impl Nsga2State {
     }
 }
 
+fn fit_as_max_point(idx: usize, fit: [f64; 2]) -> crate::moo::Point {
+    crate::moo::Point {
+        raw: fit,
+        // SMS-EMOA fitness is minimization; moo HV uses sense-flipped maximization.
+        g: [-fit[0], -fit[1]],
+        run_id: format!("{idx}"),
+        param_hash: format!("{idx}"),
+        index: idx,
+    }
+}
+
+fn sms_ref_g(points: &[crate::moo::Point]) -> [f64; 2] {
+    let mut ref_g = [f64::INFINITY, f64::INFINITY];
+    for p in points {
+        ref_g[0] = ref_g[0].min(p.g[0]);
+        ref_g[1] = ref_g[1].min(p.g[1]);
+    }
+    [ref_g[0] - 1.0, ref_g[1] - 1.0]
+}
+
+/// Index in `population` to drop: worst front, then least HV contribution.
+pub fn sms_emoa_drop_index(fits: &[[f64; 2]]) -> Option<usize> {
+    if fits.is_empty() {
+        return None;
+    }
+    let (_rank, fronts) = nondominated_sort(fits);
+    let worst = fronts.last()?;
+    if worst.len() == 1 {
+        return Some(worst[0]);
+    }
+    let points: Vec<crate::moo::Point> = fits
+        .iter()
+        .enumerate()
+        .map(|(i, f)| fit_as_max_point(i, *f))
+        .collect();
+    let worst_pts: Vec<crate::moo::Point> = worst.iter().map(|&i| points[i].clone()).collect();
+    let ref_g = sms_ref_g(&points);
+    let mut best_i = worst[0];
+    let mut best_c = f64::INFINITY;
+    for &idx in worst {
+        let c = crate::moo::hv_contribution(&worst_pts, &points[idx], ref_g, [0.0, 0.0]);
+        if c < best_c - 1e-15 || ((c - best_c).abs() <= 1e-15 && idx < best_i) {
+            best_c = c;
+            best_i = idx;
+        }
+    }
+    Some(best_i)
+}
+
+/// Steady-state SMS-EMOA state for one sampling box (refine or wide split).
+pub struct SmsEmoaState {
+    dim: usize,
+    box_: HyperBox,
+    budget: u32,
+    mu: u32,
+    initial: Vec<Vec<f64>>,
+    proposed: u32,
+    population: Vec<Individual>,
+    rng: ChaCha8Rng,
+}
+
+impl SmsEmoaState {
+    pub fn new(dim: usize, box_: HyperBox, budget: u32, seed: u64) -> Self {
+        let mu = if budget <= 2 {
+            budget.max(1)
+        } else {
+            (budget / 2).max(2).min(budget)
+        };
+        let mut rng = crate::rng::rng_from_seed(seed);
+        let initial = lhs_in_box(mu as usize, &box_, &mut rng);
+        Self {
+            dim,
+            box_,
+            budget,
+            mu,
+            initial,
+            proposed: 0,
+            population: Vec::new(),
+            rng,
+        }
+    }
+
+    pub fn mu(&self) -> u32 {
+        self.mu
+    }
+
+    pub fn budget(&self) -> u32 {
+        self.budget
+    }
+
+    pub fn population_len(&self) -> usize {
+        self.population.len()
+    }
+
+    fn make_child(&mut self, p1: &[f64], p2: &[f64]) -> Vec<f64> {
+        let d = self.dim;
+        let mut child = vec![0.0; d];
+        let eta_c = 15.0f64;
+        let eta_m = 20.0f64;
+        let p_cross = 0.9f64;
+        let p_mut = if d == 0 { 0.0 } else { 1.0 / d as f64 };
+        for i in 0..d {
+            let lo = self.box_.lo[i];
+            let hi = self.box_.hi[i];
+            let mut v = if self.rng.gen::<f64>() < p_cross {
+                let (y1, y2) = if p1[i] <= p2[i] {
+                    (p1[i], p2[i])
+                } else {
+                    (p2[i], p1[i])
+                };
+                let u = self.rng.gen::<f64>();
+                let beta = if u <= 0.5 {
+                    (2.0 * u).powf(1.0 / (eta_c + 1.0))
+                } else {
+                    (0.5 / (1.0 - u).max(1e-12)).powf(1.0 / (eta_c + 1.0))
+                };
+                let c1 = 0.5 * ((1.0 + beta) * y1 + (1.0 - beta) * y2);
+                let c2 = 0.5 * ((1.0 - beta) * y1 + (1.0 + beta) * y2);
+                if self.rng.gen::<bool>() {
+                    c1
+                } else {
+                    c2
+                }
+            } else if self.rng.gen::<bool>() {
+                p1[i]
+            } else {
+                p2[i]
+            };
+            v = v.clamp(lo, hi);
+            if d > 0 && self.rng.gen::<f64>() < p_mut {
+                let u = self.rng.gen::<f64>();
+                let delta = if u < 0.5 {
+                    (2.0 * u).powf(1.0 / (eta_m + 1.0)) - 1.0
+                } else {
+                    1.0 - (2.0 * (1.0 - u)).powf(1.0 / (eta_m + 1.0))
+                };
+                v = (v + delta * (hi - lo)).clamp(lo, hi);
+            }
+            child[i] = v;
+        }
+        child
+    }
+
+    pub fn propose(&mut self) -> Vec<f64> {
+        let idx = self.proposed;
+        self.proposed += 1;
+        if idx < self.mu {
+            return self
+                .initial
+                .get(idx as usize)
+                .cloned()
+                .unwrap_or_else(|| sample_in_box(&self.box_, &mut self.rng));
+        }
+        if self.dim == 0 || self.population.is_empty() {
+            return sample_in_box(&self.box_, &mut self.rng);
+        }
+        if self.population.len() == 1 {
+            let parent = self.population[0].x.clone();
+            return self.make_child(&parent, &parent);
+        }
+        let ia = self.rng.gen_range(0..self.population.len());
+        let ib = self.rng.gen_range(0..self.population.len());
+        let pa = self.population[ia].x.clone();
+        let pb = self.population[ib].x.clone();
+        self.make_child(&pa, &pb)
+    }
+
+    pub fn record(&mut self, x: Vec<f64>, fitness: Option<[f64; 2]>) {
+        let Some(f) = fitness else {
+            return;
+        };
+        self.population.push(Individual { x, f });
+        if self.population.len() > self.mu as usize {
+            let fits: Vec<[f64; 2]> = self.population.iter().map(|p| p.f).collect();
+            if let Some(drop) = sms_emoa_drop_index(&fits) {
+                self.population.remove(drop);
+            } else {
+                self.population.pop();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,6 +672,89 @@ mod tests {
             SamplerRequest::Nsga2.resolve(3, 32),
             SamplerAlgorithm::Sobol
         );
+        assert_eq!(
+            SamplerRequest::SmsEmoa.resolve(50, 32),
+            SamplerAlgorithm::SmsEmoa
+        );
+        assert_eq!(
+            SamplerRequest::SmsEmoa.resolve(3, 32),
+            SamplerAlgorithm::Sobol
+        );
+        assert_eq!(
+            SamplerRequest::parse("smsemoa"),
+            Some(SamplerRequest::SmsEmoa)
+        );
+    }
+
+    #[test]
+    fn sms_emoa_drops_least_hv_on_worst_front() {
+        // Front 0: (0,2) and (2,0). Dominated: (3,3) contributes least / is worst front.
+        let fits = [[0.0, 2.0], [2.0, 0.0], [3.0, 3.0], [1.0, 1.0]];
+        let drop = sms_emoa_drop_index(&fits).unwrap();
+        assert_eq!(drop, 2);
+        // All four points are non-dominated; drop the least exclusive HV contributor.
+        let crowded = [[0.0, 3.0], [0.4, 2.6], [0.5, 2.5], [3.0, 0.0]];
+        let drop2 = sms_emoa_drop_index(&crowded).unwrap();
+        let points: Vec<crate::moo::Point> = crowded
+            .iter()
+            .enumerate()
+            .map(|(i, f)| fit_as_max_point(i, *f))
+            .collect();
+        let ref_g = sms_ref_g(&points);
+        let mut contrib = Vec::new();
+        for (i, p) in points.iter().enumerate() {
+            contrib.push((
+                i,
+                crate::moo::hv_contribution(&points, p, ref_g, [0.0, 0.0]),
+            ));
+        }
+        let min_c = contrib
+            .iter()
+            .map(|(_, c)| *c)
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (contrib[drop2].1 - min_c).abs() <= 1e-12,
+            "expected least HV contributor, dropped {drop2} contribs={contrib:?}"
+        );
+    }
+
+    #[test]
+    fn smsemoa_population_never_exceeds_mu() {
+        let box_ = HyperBox {
+            lo: vec![0.0, 0.0],
+            hi: vec![1.0, 1.0],
+        };
+        let mut state = SmsEmoaState::new(2, box_, 24, 3);
+        assert_eq!(state.mu(), 12);
+        for _ in 0..24 {
+            let x = state.propose();
+            let f = [x[0], x[1]];
+            state.record(x, Some(f));
+            assert!(state.population_len() <= state.mu() as usize);
+        }
+        assert_eq!(state.population_len(), state.mu() as usize);
+    }
+
+    #[test]
+    fn smsemoa_state_stays_in_box_and_is_deterministic() {
+        let box_ = HyperBox {
+            lo: vec![0.0, 0.0],
+            hi: vec![1.0, 1.0],
+        };
+        let run = |seed: u64| {
+            let mut state = SmsEmoaState::new(2, box_.clone(), 24, seed);
+            let mut xs = Vec::new();
+            for _ in 0..24 {
+                let x = state.propose();
+                assert!(x[0] >= 0.0 && x[0] <= 1.0 && x[1] >= 0.0 && x[1] <= 1.0);
+                let f = [(x[0] - 0.2).powi(2), (x[1] - 0.8).powi(2)];
+                state.record(x.clone(), Some(f));
+                xs.push(x);
+            }
+            xs
+        };
+        assert_eq!(run(7), run(7));
+        assert_ne!(run(7), run(8));
     }
 
     #[test]

@@ -212,6 +212,9 @@ pub struct ObjectiveAgg {
 pub enum MockModel {
     Zdt1,
     Multimodal,
+    Zdt3,
+    ListBasin,
+    Zdt1Nuisance,
 }
 
 impl Default for MockModel {
@@ -225,6 +228,9 @@ impl MockModel {
         match self {
             Self::Zdt1 => "zdt1",
             Self::Multimodal => "multimodal",
+            Self::Zdt3 => "zdt3",
+            Self::ListBasin => "list_basin",
+            Self::Zdt1Nuisance => "zdt1_nuisance",
         }
     }
 }
@@ -1043,6 +1049,41 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
         }
     }
 
+    if scenario.eval.mock_model == MockModel::Zdt1Nuisance {
+        let n_search = scenario
+            .space
+            .specs
+            .iter()
+            .filter(|s| s.role == Role::Search)
+            .count();
+        if n_search < 2 {
+            report.warnings.push(
+                "eval.mock_model=zdt1_nuisance erwartet mindestens zwei search-Parameter (x0,x1); weitere Dims sind irrelevant"
+                    .into(),
+            );
+        }
+    }
+
+    if scenario.eval.mock_model == MockModel::ListBasin {
+        let n_cont = scenario
+            .space
+            .specs
+            .iter()
+            .filter(|s| crate::space::is_continuous(s))
+            .count();
+        let has_list = scenario
+            .space
+            .specs
+            .iter()
+            .any(|s| s.role == Role::Search && s.mode == crate::config::SpecMode::List);
+        if n_cont < 2 || !has_list {
+            report.warnings.push(
+                "eval.mock_model=list_basin erwartet zwei kontinuierliche search-Parameter und eine search-list"
+                    .into(),
+            );
+        }
+    }
+
     if !crate::agg::is_known_aggregator(&scenario.repeat_aggregation.repeat_agg) {
         report.errors.push(format!(
             "unbekannter Aggregator {}",
@@ -1421,7 +1462,7 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
 
     match crate::sampler::SamplerRequest::parse(&scenario.sampler) {
         None => report.errors.push(format!(
-            "unbekannter sampler {} (erlaubt: lhs, sobol, nsga2, auto)",
+            "unbekannter sampler {} (erlaubt: lhs, sobol, nsga2, smsemoa, auto)",
             scenario.sampler
         )),
         Some(req) => {
@@ -1432,6 +1473,13 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
             {
                 report.warnings.push(format!(
                     "sampler=nsga2 braucht >=4 Trials/Shard (aktuell {n}); Fallback sobol"
+                ));
+            }
+            if req == crate::sampler::SamplerRequest::SmsEmoa
+                && alg != crate::sampler::SamplerAlgorithm::SmsEmoa
+            {
+                report.warnings.push(format!(
+                    "sampler=smsemoa braucht >=4 Trials/Shard (aktuell {n}); Fallback sobol"
                 ));
             }
         }

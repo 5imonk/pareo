@@ -12,7 +12,9 @@ use crate::region::{
 };
 use crate::region_geom::{continuous_indices, embed_continuous, fps, lhs, sample_in_box};
 use crate::rng::{plan_seed, rng_from_seed, shard_seed, trial_seed};
-use crate::sampler::{batch_in_box, sobol, Nsga2State, SamplerAlgorithm, SamplerRequest};
+use crate::sampler::{
+    batch_in_box, sobol, Nsga2State, SamplerAlgorithm, SamplerRequest, SmsEmoaState,
+};
 use crate::space::{
     apply_bound_lists, decode_unit, n_continuous_dims, n_search_dims, param_hash, sample_unit,
     validate_params,
@@ -514,7 +516,8 @@ pub fn run_shard(
     };
     let n_wide = n_trials.saturating_sub(n_refine);
     let mut shard_rng = rng_from_seed(sseed);
-    let refine_pts = if dim == 0 || n_refine == 0 || sampler_alg == SamplerAlgorithm::Nsga2 {
+    let online = sampler_alg.is_online();
+    let refine_pts = if dim == 0 || n_refine == 0 || online {
         Vec::new()
     } else {
         batch_in_box(
@@ -524,7 +527,7 @@ pub fn run_shard(
             &mut shard_rng,
         )
     };
-    let wide_pts = if dim == 0 || n_wide == 0 || sampler_alg == SamplerAlgorithm::Nsga2 {
+    let wide_pts = if dim == 0 || n_wide == 0 || online {
         Vec::new()
     } else {
         batch_in_box(
@@ -550,6 +553,26 @@ pub fn run_shard(
             region.parent_box.clone(),
             n_wide,
             crate::rng::hash_u64(&[&sseed.to_string(), "nsga2", "wide"]),
+        ))
+    } else {
+        None
+    };
+    let mut refine_sms = if sampler_alg == SamplerAlgorithm::SmsEmoa && dim > 0 && n_refine > 0 {
+        Some(SmsEmoaState::new(
+            dim,
+            current_box(region),
+            n_refine,
+            crate::rng::hash_u64(&[&sseed.to_string(), "smsemoa", "refine"]),
+        ))
+    } else {
+        None
+    };
+    let mut wide_sms = if sampler_alg == SamplerAlgorithm::SmsEmoa && dim > 0 && n_wide > 0 {
+        Some(SmsEmoaState::new(
+            dim,
+            region.parent_box.clone(),
+            n_wide,
+            crate::rng::hash_u64(&[&sseed.to_string(), "smsemoa", "wide"]),
         ))
     } else {
         None
@@ -590,6 +613,18 @@ pub fn run_shard(
                     .unwrap_or_else(|| sample_in_box(&box_, &mut shard_rng))
             } else {
                 refine_nsga
+                    .as_mut()
+                    .map(|s| s.propose())
+                    .unwrap_or_else(|| sample_in_box(&box_, &mut shard_rng))
+            }
+        } else if sampler_alg == SamplerAlgorithm::SmsEmoa {
+            if use_wide {
+                wide_sms
+                    .as_mut()
+                    .map(|s| s.propose())
+                    .unwrap_or_else(|| sample_in_box(&box_, &mut shard_rng))
+            } else {
+                refine_sms
                     .as_mut()
                     .map(|s| s.propose())
                     .unwrap_or_else(|| sample_in_box(&box_, &mut shard_rng))
@@ -719,7 +754,7 @@ pub fn run_shard(
                 }
             }
         }
-        if sampler_alg == SamplerAlgorithm::Nsga2 && dim > 0 {
+        if sampler_alg.is_online() && dim > 0 {
             let fitness = if trial.is_ok() {
                 Some([
                     -sense_flip(trial.obj[0], scenario.objectives[0].sense),
@@ -732,12 +767,22 @@ pub fn run_shard(
                 .as_ref()
                 .map(|p| p.continuous.clone())
                 .unwrap_or_else(|| planned_cont.clone());
-            if use_wide {
-                if let Some(st) = wide_nsga.as_mut() {
+            if sampler_alg == SamplerAlgorithm::Nsga2 {
+                if use_wide {
+                    if let Some(st) = wide_nsga.as_mut() {
+                        st.record(x, fitness);
+                    }
+                } else if let Some(st) = refine_nsga.as_mut() {
                     st.record(x, fitness);
                 }
-            } else if let Some(st) = refine_nsga.as_mut() {
-                st.record(x, fitness);
+            } else if sampler_alg == SamplerAlgorithm::SmsEmoa {
+                if use_wide {
+                    if let Some(st) = wide_sms.as_mut() {
+                        st.record(x, fitness);
+                    }
+                } else if let Some(st) = refine_sms.as_mut() {
+                    st.record(x, fitness);
+                }
             }
         }
         trials.push(trial);
@@ -1716,6 +1761,45 @@ pub fn run_local(
             break;
         }
     }
+    Ok(())
+}
+
+/// Lokale globale Baseline: schreibt `trials.csv` und `baseline_meta.json`.
+pub fn run_baseline(
+    scenario_path: &Path,
+    out_dir: &Path,
+    budget: u32,
+    seed: Option<u64>,
+    mock: bool,
+    sampler: &str,
+) -> Result<()> {
+    let scenario = Scenario::load(scenario_path)?;
+    require_valid(&scenario)?;
+    if budget == 0 {
+        bail!("run-baseline braucht --budget >= 1");
+    }
+    let seed = seed.unwrap_or(scenario.scenario_seed);
+    let trials = match sampler {
+        "lhs" => run_global_lhs(&scenario, budget, seed, mock)?,
+        "sobol" => run_global_sobol(&scenario, budget, seed, mock)?,
+        other => bail!("run-baseline sampler muss lhs oder sobol sein, got {other}"),
+    };
+    fs::create_dir_all(out_dir)?;
+    write_trials(&out_dir.join("trials.csv"), &scenario.objectives, &trials)?;
+    let meta = serde_json::json!({
+        "sampler": sampler,
+        "budget": budget,
+        "seed": seed,
+        "n_trials": trials.len(),
+        "n_ok": trials.iter().filter(|t| t.is_ok()).count(),
+        "mock": mock_requested(mock),
+        "scenario_slug": scenario.slug(),
+        "mock_model": scenario.eval.mock_model.as_str(),
+    });
+    fs::write(
+        out_dir.join("baseline_meta.json"),
+        serde_json::to_string_pretty(&meta)?,
+    )?;
     Ok(())
 }
 

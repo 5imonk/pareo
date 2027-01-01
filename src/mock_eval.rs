@@ -21,7 +21,16 @@ impl MockEvalBackend {
     }
 }
 
+/// Unit coordinates in the same encoding as the trust-region geometry.
+/// `range`/`log_*` use `space::encode_params`; `list` is the index share.
+/// `[0,1]`-`range` bleibt numerisch identisch zur früheren linearen Abbildung.
 fn search_units(params: &BTreeMap<String, String>, scenario: &Scenario) -> Vec<f64> {
+    if let Ok(xs) = crate::space::encode_params(&scenario.space.specs, params) {
+        if xs.is_empty() {
+            return vec![0.5];
+        }
+        return xs;
+    }
     let mut xs = Vec::new();
     for spec in &scenario.space.specs {
         if spec.role != crate::config::Role::Search {
@@ -46,6 +55,28 @@ fn search_units(params: &BTreeMap<String, String>, scenario: &Scenario) -> Vec<f
         xs.push(0.5);
     }
     xs
+}
+
+fn continuous_units(params: &BTreeMap<String, String>, scenario: &Scenario) -> Vec<f64> {
+    let xs = search_units(params, scenario);
+    crate::space::search_specs(&scenario.space.specs)
+        .into_iter()
+        .zip(xs)
+        .filter(|(spec, _)| crate::space::is_continuous(spec))
+        .map(|(_, u)| u)
+        .collect()
+}
+
+fn first_list_value<'a>(
+    params: &'a BTreeMap<String, String>,
+    scenario: &'a Scenario,
+) -> Option<&'a str> {
+    for spec in &scenario.space.specs {
+        if spec.role == crate::config::Role::Search && spec.mode == crate::config::SpecMode::List {
+            return params.get(&spec.name).map(String::as_str);
+        }
+    }
+    None
 }
 
 pub fn zdt1_inverted(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
@@ -90,10 +121,54 @@ pub fn multimodal(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f6
     [x0 + off1 + penalty, 1.0 - x0 + off2 + penalty]
 }
 
+/// ZDT1 auf den ersten zwei Suchdims; alle weiteren Dims ändern die KPIs nicht.
+pub fn zdt1_nuisance(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+    let xs = search_units(params, scenario);
+    let f1 = xs.first().copied().unwrap_or(0.5);
+    let x1 = xs.get(1).copied().unwrap_or(0.0);
+    let g = 1.0 + 9.0 * x1;
+    let f2 = g * (1.0 - (f1 / g).sqrt());
+    [f1, f2]
+}
+
+/// ZDT3-Segment: unterbrochene Front. f1 = x0, g wie ZDT1 über die übrigen Dims.
+pub fn zdt3(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+    let xs = search_units(params, scenario);
+    let f1 = xs.first().copied().unwrap_or(0.0);
+    let rest = if xs.len() > 1 { &xs[1..] } else { &[][..] };
+    let mean = if rest.is_empty() {
+        0.0
+    } else {
+        rest.iter().sum::<f64>() / rest.len() as f64
+    };
+    let g = 1.0 + 9.0 * mean;
+    let h = 1.0 - (f1 / g).sqrt() - (f1 / g) * (10.0 * std::f64::consts::PI * f1).sin();
+    [f1, g * h]
+}
+
+/// Eine `list`-Kategorie wählt das Becken; zwei kontinuierliche Dims tragen
+/// Trade-off `x0` und Abstand `x1` (Optimum `x1 = 0`).
+pub fn list_basin(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
+    let cont = continuous_units(params, scenario);
+    let x0 = cont.first().copied().unwrap_or(0.5);
+    let x1 = cont.get(1).copied().unwrap_or(0.5);
+    let basin = first_list_value(params, scenario).unwrap_or("good");
+    let (off1, off2) = match basin {
+        "good" => (0.0, 0.0),
+        "trap" => (0.04, 0.04),
+        _ => (0.30, 0.22),
+    };
+    let penalty = 4.0 * x1 * x1;
+    [x0 + off1 + penalty, 1.0 - x0 + off2 + penalty]
+}
+
 pub fn mock_values(params: &BTreeMap<String, String>, scenario: &Scenario) -> [f64; 2] {
     match scenario.eval.mock_model {
         MockModel::Zdt1 => zdt1_inverted(params, scenario),
         MockModel::Multimodal => multimodal(params, scenario),
+        MockModel::Zdt3 => zdt3(params, scenario),
+        MockModel::ListBasin => list_basin(params, scenario),
+        MockModel::Zdt1Nuisance => zdt1_nuisance(params, scenario),
     }
 }
 
@@ -303,5 +378,93 @@ mod tests {
         assert_eq!(mock_values(&p("0.4", "0.25", "0.25"), &s), good);
         let seed1 = seeded_mock_values(&p("0.4", "0.25", "0.25"), &s, 1);
         assert_ne!(seed1, good);
+    }
+
+    #[test]
+    fn encode_matches_unit_range_and_log_int() {
+        let mut s = scenario();
+        s.space.specs[1] = serde_json::from_value(serde_json::json!({
+            "name": "k",
+            "role": "search",
+            "mode": "log_int",
+            "lo": 32.0,
+            "hi": 512.0
+        }))
+        .unwrap();
+        let p_lo = BTreeMap::from([("x0".into(), "0.25".into()), ("k".into(), "32".into())]);
+        let p_hi = BTreeMap::from([("x0".into(), "0.25".into()), ("k".into(), "512".into())]);
+        let flo = zdt1_inverted(&p_lo, &s);
+        let fhi = zdt1_inverted(&p_hi, &s);
+        assert!(flo[1] < fhi[1]);
+        let encoded = crate::space::encode_params(&s.space.specs, &p_lo).unwrap();
+        assert!((encoded[1] - 0.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn zdt1_nuisance_ignores_extra_dims() {
+        let mut s = scenario();
+        s.eval.mock_model = crate::config::MockModel::Zdt1Nuisance;
+        s.space.specs.push(
+            serde_json::from_value(serde_json::json!({
+                "name": "x2",
+                "role": "search",
+                "mode": "range",
+                "lo": 0.0,
+                "hi": 1.0
+            }))
+            .unwrap(),
+        );
+        let a = BTreeMap::from([
+            ("x0".into(), "0.3".into()),
+            ("x1".into(), "0.1".into()),
+            ("x2".into(), "0.0".into()),
+        ]);
+        let b = BTreeMap::from([
+            ("x0".into(), "0.3".into()),
+            ("x1".into(), "0.1".into()),
+            ("x2".into(), "1.0".into()),
+        ]);
+        assert_eq!(zdt1_nuisance(&a, &s), zdt1_nuisance(&b, &s));
+        assert_ne!(zdt1_inverted(&a, &s), zdt1_inverted(&b, &s));
+    }
+
+    #[test]
+    fn zdt3_front_can_be_negative_and_depends_on_distance() {
+        let s = scenario();
+        let on = BTreeMap::from([("x0".into(), "0.2".into()), ("x1".into(), "0.0".into())]);
+        let off = BTreeMap::from([("x0".into(), "0.2".into()), ("x1".into(), "1.0".into())]);
+        let a = zdt3(&on, &s);
+        let b = zdt3(&off, &s);
+        assert!(a[1] < b[1]);
+        assert!((a[0] - 0.2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn list_basin_good_dominates_trap_and_ignores_list_in_box_coords() {
+        let mut s = scenario();
+        s.eval.mock_model = crate::config::MockModel::ListBasin;
+        s.space.specs.push(
+            serde_json::from_value(serde_json::json!({
+                "name": "basin",
+                "role": "search",
+                "mode": "list",
+                "values": ["good", "trap", "bad"]
+            }))
+            .unwrap(),
+        );
+        let p = |basin: &str, x1: &str| {
+            BTreeMap::from([
+                ("x0".into(), "0.4".into()),
+                ("x1".into(), x1.into()),
+                ("basin".into(), basin.into()),
+            ])
+        };
+        let good = list_basin(&p("good", "0.0"), &s);
+        let trap = list_basin(&p("trap", "0.0"), &s);
+        let bad = list_basin(&p("bad", "0.0"), &s);
+        assert!(good[0] < trap[0] && good[1] < trap[1]);
+        assert!(trap[0] < bad[0] && trap[1] < bad[1]);
+        let away = list_basin(&p("good", "1.0"), &s);
+        assert!(good[0] < away[0] && good[1] < away[1]);
     }
 }

@@ -1,5 +1,6 @@
 /target
 /out
+/benches/out
 **/*.rs.bk
 **/__pycache__/
 *.pyc
