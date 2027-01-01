@@ -59,7 +59,7 @@ Ein Szenario ist eine JSON-Datei. Die wichtigsten Felder:
 - **`sampler` / `sampler_threshold`:** `lhs` (Default), `sobol`, `nsga2`, `smsemoa` oder `auto`; `auto` nutzt Sobol bis einschließlich `sampler_threshold` (Default 32) und darüber NSGA-II (mindestens 4 Trials/Shard). `smsemoa` ist ein optionaler steady-state HV-Sampler für große Shards; unter 4 Trials/Shard Fallback Sobol. Empfehlung nach Fläche und Shard-Budget: [`PARAMETER.md`](PARAMETER.md) Abschnitt 5.
 - **`pareto`:** `epsilon` (Laumanns-ε), optional `epsilon_auto` (`factor`, `min_trials`, optional `max`), `hv_scale` (`running` oder `fixed_after_round` mit `hv_scale_fixed_after_round`).
 - **`eval_timing`:** `expected_trial_elapsed_s`, `trial_timeout_s`, `shard_wall_budget_s`, `shard_job_timeout_s` (Default 21600 = 6 h; Workflow-`timeout-minutes` wird daraus abgeleitet), `trials_per_shard`, `trials_per_shard_mode` (`fixed` oder `auto`; `auto` schätzt aus Archiv-`p95(elapsed_s)` ab `use_archive_p95_after_round`).
-- **`max_regions`, `max_evals`, `stop`, `dataset.rel_path`, `scenario_seed`, `fill_regions`:** Regionen-/Budgetgrenzen, Stopp-Kriterien, Datensatzdatei für Validierung/Hash, Proposal-RNG-Seed und optionales Auffüllen freier Slots.
+- **`max_regions`, `max_evals`, `stop`, `dataset.rel_path`, `scenario_seed`, `fill_regions`, `region.anisotropic`:** Regionen-/Budgetgrenzen, Stopp-Kriterien, Datensatzdatei für Validierung/Hash, Proposal-RNG-Seed, optionales Auffüllen freier Slots und optional anisotrope Trust-Boxen (`L_i`, Default aus).
 
 Das vollständige Schema steht in [`KONZEPT.md`](KONZEPT.md) §5 und §16; jedes Feld mit Default, Wirkung und Wechselwirkungen in [`PARAMETER.md`](PARAMETER.md).
 

@@ -58,6 +58,25 @@ Illustrationen liegen unter `benches/out/<id>/fig/` (nicht versioniert).
 | `bench_zdt1_nuisance_d10_t100_smsemoa` | Nuisance d=10, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen × 100 Trials × 4 Runden. | erste Umsetzung | 1600 | 4 | 100 | 4 | smsemoa | 10.5918 | 10.5995 | 10.6111 |
 | `bench_multimodal_d3_t50_smsemoa` | Multimodal d=3, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen × 50 Trials × 4 Runden. | erste Umsetzung | 800 | 4 | 50 | 4 | smsemoa | 6.5343 | 6.4614 | 6.4477 |
 | `bench_multimodal_d3_t100_smsemoa` | Multimodal d=3, produktionsnahes Shard-Budget: Sampler smsemoa bei 4 Regionen × 100 Trials × 4 Runden. | erste Umsetzung | 1600 | 4 | 100 | 4 | smsemoa | 6.6060 | 6.5427 | 6.5720 |
+| `bench_zdt1_nuisance_d10_t50_aniso` | bench_zdt1_nuisance_d10: region.anisotropic=true, Sampler lhs, 4 Regionen × 50 Trials × 4 Runden. | erste Umsetzung | 800 | 4 | 50 | 4 | lhs | 10.5094 | 10.5524 | 10.5674 |
+| `bench_zdt1_nuisance_d10_t100_aniso` | bench_zdt1_nuisance_d10: region.anisotropic=true, Sampler lhs, 4 Regionen × 100 Trials × 4 Runden. | erste Umsetzung | 1600 | 4 | 100 | 4 | lhs | 10.6114 | 10.5995 | 10.6111 |
+| `bench_zdt1_d10_t50_aniso` | bench_zdt1_d10: region.anisotropic=true, Sampler lhs, 4 Regionen × 50 Trials × 4 Runden. | erste Umsetzung | 800 | 4 | 50 | 4 | lhs | 8.7643 | 8.7541 | 8.7324 |
+| `bench_zdt1_d3_t50_aniso` | bench_zdt1_d3: region.anisotropic=true, Sampler lhs, 4 Regionen × 50 Trials × 4 Runden. | erste Umsetzung | 800 | 4 | 50 | 4 | lhs | 10.3036 | 10.1681 | 10.2772 |
+| `bench_multimodal_d3_t50_aniso` | bench_multimodal_d3: region.anisotropic=true, Sampler lhs, 4 Regionen × 50 Trials × 4 Runden. | erste Umsetzung | 800 | 4 | 50 | 4 | lhs | 6.4277 | 6.4614 | 6.4477 |
 
 Rohdaten: [`bench_local.json`](bench_local.json).
+
+## Anisotropes `L_i`
+
+Seeds `11,22,33,44,55`, Sampler `lhs`, Schalter `region.anisotropic`. Default bleibt `false`.
+
+| Fläche | aus | an | Delta |
+|--------|----:|---:|------:|
+| Nuisance d=10, 50 Trials | 10.4755 | 10.5094 | +0.0339 |
+| Nuisance d=10, 100 Trials | 10.6130 | 10.6114 | −0.0016 |
+| ZDT1 d=10, 50 Trials | 8.7643 | 8.7643 | 0.0000 |
+| ZDT1 d=3, 50 Trials | 10.3036 | 10.3036 | 0.0000 |
+| Multimodal d=3, 50 Trials | 6.4758 | 6.4277 | −0.0481 |
+
+Nuisance erkennt `x0`/`x1` und formt `L_i`. ZDT1 d=10/d=3 bleiben isotrop, weil die Extra-Achsen über der Relevanzschwelle 0.01 liegen. Multimodal wird schlechter, deshalb bleibt der Default aus. Empfehlung: [`PARAMETER.md`](../PARAMETER.md) Abschnitt 8.
 

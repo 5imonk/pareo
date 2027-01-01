@@ -324,7 +324,7 @@ Merge-Heuristiken (§6.5) sind an **abgeschlossene GA-Runs** gekoppelt, nicht an
 | **LHS-Anker für ersten Punkt** | Reproduzierbarere Abdeckung |
 | **Neue Exploration-Regionen** | Zufälliges / FPS-Zentrum, `operator=explore` |
 
-**Geometrie (Entscheidung: TuRBO-Länge):** `L` ist die **isotrope Kantenlänge** der Trust-Box in den kontinuierlichen, normierten `search`-Dims. Halbachse je Dim = `L/2`. Box = `center ± L/2`, danach Clip auf `[0,1]` und auf den Geburts-Footprint (§6.5). Überlappung **erlaubt**. Keine Pflicht zu Kugeln oder disjunkten Voronoi-Zellen.
+**Geometrie (Entscheidung: TuRBO-Länge):** `L` ist die **Volumenlänge** der Trust-Box in den kontinuierlichen, normierten `search`-Dims. Isotrop ist die Halbachse je Dim `L/2` und die Box `center ± L/2`. Optional (`region.anisotropic`, Default `false`) darf der Merge nach genug Archivsignal per-Achsen-Kanten `L_i` setzen: Box `center_i ± L_i/2` mit geometrischem Mittel der `L_i` gleich `L`. Danach Clip auf `[0,1]` und auf den Geburts-Footprint (§6.5); nach Clip kann das Volumen kleiner werden, `L` bleibt die Steuergröße. Fehlt `L_i` in alten `next_regions.json`, gilt isotrop `L_i = L`. Initial- und Explore-Regionen starten isotrop. Überlappung **erlaubt**. Keine Pflicht zu Kugeln oder disjunkten Voronoi-Zellen.
 
 **FPS / η:** `η ·` Abstand zum nächsten Zentrum (`η ∈ [0.4, 0.7]`) dient nur der **Platzierung der Zentren** (Mindestabstand, Überdeckung). η setzt **nicht** die Kantenlänge.
 
@@ -349,7 +349,7 @@ Merge-Heuristiken (§6.5) sind an **abgeschlossene GA-Runs** gekoppelt, nicht an
 
 | Anteil | Wo sampleln | Wann |
 |--------|-------------|------|
-| `refine_fraction` | Aktuelle Trust-Box (`center ± L/2`, §6.1; §4.5 nur kontinuierliche Dims) | Immer wenn Box definiert |
+| `refine_fraction` | Aktuelle Trust-Box (`center ± L/2` bzw. `center_i ± L_i/2`, §6.1; §4.5 nur kontinuierliche Dims) | Immer wenn Box definiert |
 | `wide_fraction` | **`parent_box`** (vor Verengung gespeicherter Fußabdruck der Region) | Region mit `parent_box` strikt größer als aktuelle Box; sonst Anteil fällt auf Trust-Box zurück |
 
 Jeder Trial ist ein voller Eval; die Anteile sind **fest** pro Shard (z. B. 10+5 bei 15 Trials), nicht adaptiv innerhalb der Runde. Kategorien: gebundene Liste der Region, sonst die volle Liste (§4.5).
@@ -455,7 +455,8 @@ Anlehnung an TuRBO / MORBO (Expand/Shrink, Restart), aber **ohne GP** und **ohne
 | Feld | Bedeutung |
 |------|-----------|
 | `center` | Anker in normierten kontinuierlichen `search`-Dims |
-| `L` | TuRBO-Kantenlänge der Trust-Box (`L_init` … `L_max`, §6.1) |
+| `L` | TuRBO-Volumenlänge der Trust-Box (`L_init` … `L_max`, §6.1) |
+| `L_i` | optional per-Achsen-Kantenlänge; fehlt das Feld, gilt `L_i = L` |
 | `parent_box` | Äußere Box für Wide-Sampling (Snapshot) |
 | `succ_streak`, `fail_streak` | Aufeinanderfolgende Erfolgs-/Misserfolgs-**Runden** |
 | `operator` | `initial` \| `refine` \| `explore` \| `split` |
@@ -486,7 +487,9 @@ Nach Merge: **Expand-fähig** oder `HV_contrib_2d > hv_success_eps` → `succ_st
 
 Default `L_max = 1.0`, `L_init = 0.8`. Schwellen im Szenario; CI mit `trials_per_shard=5` darf `τ_fail = 1` setzen.
 
-**Trust-Box vs. Ausbreitung:** `L` ist die TuRBO-Kantenlänge (§6.1). Die aktuelle Refine-Box ist `center ± L/2` in kontinuierlichen Dims. Eine erfolgreiche Region darf `L` bis `L_max` vergrößern (verdiente Expansion). Das ist **kein** Rettungsmechanismus für schlechte Regionen: bei `fail_streak ≥ τ_fail` schrumpft/terminiert die Region statt auszuweichen. Slots werden über `explore` neu vergeben, nicht über Ausbreitung misslungener Boxen.
+**Trust-Box vs. Ausbreitung:** `L` ist die TuRBO-Volumenlänge (§6.1). Die aktuelle Refine-Box ist isotrop `center ± L/2` bzw. bei aktivem `region.anisotropic` `center_i ± L_i/2` in kontinuierlichen Dims. Expand verdoppelt `L` und skaliert vorhandene `L_i` mit; Shrink halbiert analog. Eine erfolgreiche Region darf `L` bis `L_max` vergrößern (verdiente Expansion). Das ist **kein** Rettungsmechanismus für schlechte Regionen: bei `fail_streak ≥ τ_fail` schrumpft/terminiert die Region statt auszuweichen. Slots werden über `explore` neu vergeben, nicht über Ausbreitung misslungener Boxen.
+
+**Anisotropes Achsensignal:** Ist `region.anisotropic=true`, berechnet der Merge nach Expand/Shrink ein globales Drop-one-lineares R² je kontinuierlicher Achse gegen beide KPIs aus den kumulierten `ok`-Archivtrials. Unter 20 `ok`-Trials oder wenn alle Achsen ähnlich relevant sind (Score ≥ 0.01), bleibt die Box isotrop. Sonst erhalten relevante Achsen Gewicht 1 und die übrigen einen Boden; das geometrische Mittel bleibt `L`, und der Boden steigt so weit, dass keine Kante `l_max` sprengt. Das Signal gilt für die ganze Folgerunde, nicht pro Region. `next_regions.json` trägt `L_i` und `axis_scores`; `merge_meta.json` trägt `anisotropic_active` und die Scores. `regions.csv` behält die Spalte `L` als Volumenlänge.
 
 **Beide** Sampling-Boxen werden auf den Geburts-Footprint geclippt: die `refine`-Box und die `wide`-Box (`parent_box`) dürfen nie außerhalb des Geburts-Footprints der Region (Box bei `birth_round`) liegen. Reallokation außerhalb des Footprints erfolgt nur durch Terminierung der Region und Neubelegung des Slots mit `explore`.
 
@@ -510,7 +513,7 @@ Default `L_max = 1.0`, `L_init = 0.8`. Schwellen im Szenario; CI mit `trials_per
 #### Refine-Geometrie für k+1 (Region überlebt oder Gegenprobe)
 
 1. **Anker:** unter den `pareto_front_delta`-Punkten derselben `region_id` (behaltene Trials dieser Runde) der mit dem **größten Einzel-HV-Beitrag** auf `F_k`; Gleichstand → Tie-Break §7. Kein Delta-Punkt → bester `ok`-Archiv-Trial derselben `lineage_id` auf `F_k` (HVC-Tie-Break: höherer Δ-HV-Round-Beitrag).
-2. `center` = Anker (kontinuierliche Dims); Refine-Box = `center ± L/2` (§6.1), geclippt auf `[0,1]` und den Geburts-Footprint.
+2. `center` = Anker (kontinuierliche Dims); Refine-Box = isotrop `center ± L/2` bzw. anisotrop `center_i ± L_i/2` (§6.1), geclippt auf `[0,1]` und den Geburts-Footprint.
 3. `parent_box` = bisherige `parent_box` **vereint** mit alter Trust-Box, aber auf maximal den Geburts-Footprint der Region begrenzt (Snap auf die Box von Runde `birth_round`). **Kein Ausbreiten schlechter Regionen:** `parent_box` dient nur als Wide-Sampling-Fußabdruck innerhalb des bekannten Geburtsgebiets; es wird nie über den Geburts-Footprint hinaus ausgedehnt, auch nicht bei Repeated-Failure. Slot-Neubelegung erfolgt stattdessen über verworfene/terminierte Regionen → `explore` (siehe §6.5 Slots).
 
 #### Slots für Runde k+1

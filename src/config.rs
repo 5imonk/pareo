@@ -505,6 +505,10 @@ pub struct RegionConfig {
     pub last_chance: bool,
     #[serde(default = "default_hv_success_eps")]
     pub hv_success_eps: f64,
+    /// Optional anisotropic trust-box edges `L_i`. Implementation default stays off
+    /// until the bench gate decides otherwise.
+    #[serde(default)]
+    pub anisotropic: bool,
 }
 
 fn default_l_init() -> f64 {
@@ -540,6 +544,7 @@ impl Default for RegionConfig {
             min_trials_to_discard: None,
             last_chance: true,
             hv_success_eps: default_hv_success_eps(),
+            anisotropic: false,
         }
     }
 }

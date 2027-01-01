@@ -212,6 +212,39 @@ def _sampler_benches() -> list[dict]:
     return out
 
 
+def _aniso_benches() -> list[dict]:
+    cuts = [
+        ("bench_zdt1_nuisance_d10", "benches/scenarios/bench_zdt1_nuisance_d10.json", 50),
+        ("bench_zdt1_nuisance_d10", "benches/scenarios/bench_zdt1_nuisance_d10.json", 100),
+        ("bench_zdt1_d10", "benches/scenarios/bench_zdt1_d10.json", 50),
+        ("bench_zdt1_d3", "benches/scenarios/bench_zdt1_d3.json", 50),
+        ("bench_multimodal_d3", "benches/scenarios/bench_multimodal_d3.json", 50),
+    ]
+    out = []
+    for base_id, scenario, trials in cuts:
+        out.append(
+            {
+                "id": f"{base_id}_t{trials}_aniso",
+                "scenario": scenario,
+                "status": "erste Umsetzung",
+                "case": (
+                    f"{base_id}: region.anisotropic=true, Sampler lhs, "
+                    f"4 Regionen × {trials} Trials × 4 Runden."
+                ),
+                "illustrate": True,
+                "ablation": False,
+                "overrides": {
+                    "max_regions": 4,
+                    "trials_per_shard": trials,
+                    "max_rounds": 4,
+                    "sampler": "lhs",
+                    "anisotropic": True,
+                },
+            }
+        )
+    return out
+
+
 def _smsemoa_benches() -> list[dict]:
     out = []
     for base_id, scenario, label in CORE_PROD:
@@ -243,6 +276,7 @@ BENCHES = (
     + _prod_benches()
     + _sampler_benches()
     + _smsemoa_benches()
+    + _aniso_benches()
 )
 
 
@@ -282,6 +316,8 @@ def apply_overrides(scenario: dict, bench: dict) -> dict:
         data.setdefault("stop", {})["max_rounds"] = int(ov["max_rounds"])
     if "sampler" in ov:
         data["sampler"] = str(ov["sampler"])
+    if "anisotropic" in ov:
+        data.setdefault("region", {})["anisotropic"] = bool(ov["anisotropic"])
     data["scenario_slug"] = bench["id"]
     return data
 

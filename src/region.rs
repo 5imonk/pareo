@@ -2,7 +2,9 @@ use crate::config::{Scenario, Sense};
 use crate::moo::{
     default_hv_ref, hv_contribution, hypervolume_2d, pareto_front, scale_eps, scale_g, Point,
 };
-use crate::region_geom::{overlap_ratio, trust_box, union_box, HyperBox};
+use crate::region_geom::{
+    geometric_mean, overlap_ratio, trust_box, trust_box_lengths, union_box, HyperBox,
+};
 use crate::space::{list_canonical_values, list_search_specs};
 use crate::trial::{sense_flip, Trial};
 use serde::{Deserialize, Serialize};
@@ -28,6 +30,9 @@ pub struct RegionSpec {
     pub center: Vec<f64>,
     #[serde(rename = "L")]
     pub l: f64,
+    /// Per-axis edge lengths. Empty means isotropic `L_i = L`.
+    #[serde(default, rename = "L_i", skip_serializing_if = "Vec::is_empty")]
+    pub l_i: Vec<f64>,
     pub parent_box: HyperBox,
     pub birth_footprint: HyperBox,
     #[serde(default)]
@@ -66,6 +71,9 @@ pub struct PlanFile {
     pub recovered_state: bool,
     #[serde(default)]
     pub started_at_unix_s: f64,
+    /// Global drop-one R² scores written by merge when anisotropy is evaluated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axis_scores: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,8 +107,198 @@ pub enum RoundOutcome {
     TimeoutOnly,
 }
 
+pub fn region_lengths(region: &RegionSpec) -> Vec<f64> {
+    if region.l_i.len() == region.center.len() && !region.l_i.is_empty() {
+        region.l_i.clone()
+    } else {
+        vec![region.l; region.center.len()]
+    }
+}
+
 pub fn current_box(region: &RegionSpec) -> HyperBox {
-    trust_box(&region.center, region.l, &region.birth_footprint)
+    trust_box_lengths(&region.center, &region_lengths(region), &region.birth_footprint)
+}
+
+pub fn scale_lengths(region: &mut RegionSpec, factor: f64) {
+    if region.l_i.len() == region.center.len() {
+        for v in &mut region.l_i {
+            *v *= factor;
+        }
+    }
+}
+
+fn coupled_lengths(l: f64, relevant: &[bool], floor: f64) -> Vec<f64> {
+    let weights: Vec<f64> = relevant
+        .iter()
+        .map(|rel| if *rel { 1.0 } else { floor })
+        .collect();
+    let gm = geometric_mean(&weights).max(1e-12);
+    weights
+        .into_iter()
+        .map(|w| (l * w / gm).max(1e-6))
+        .collect()
+}
+
+/// Map axis relevance onto edge lengths with geometric mean `L`.
+pub fn lengths_from_scores(l: f64, scores: &[f64], l_max: f64) -> Vec<f64> {
+    const FLOOR: f64 = 0.25;
+    const REL_ABS: f64 = 0.01;
+    if scores.is_empty() {
+        return Vec::new();
+    }
+    let relevant: Vec<bool> = scores.iter().map(|s| *s >= REL_ABS).collect();
+    let n_rel = relevant.iter().filter(|v| **v).count();
+    if n_rel == 0 || n_rel == scores.len() {
+        return vec![l; scores.len()];
+    }
+    let cap = l_max.max(l);
+    let mut floor = FLOOR;
+    for _ in 0..24 {
+        let lengths = coupled_lengths(l, &relevant, floor);
+        let max_len = lengths.iter().copied().fold(0.0_f64, f64::max);
+        if max_len <= cap + 1e-12 {
+            return lengths;
+        }
+        floor = 0.5 * (floor + 1.0);
+    }
+    vec![l; scores.len()]
+}
+
+pub fn anisotropy_active(scores: &[f64], n_ok: usize) -> bool {
+    const REL_ABS: f64 = 0.01;
+    if scores.is_empty() || n_ok < scores.len() + 3 || n_ok < 20 {
+        return false;
+    }
+    let n_rel = scores.iter().filter(|s| **s >= REL_ABS).count();
+    n_rel > 0 && n_rel < scores.len()
+}
+
+pub fn apply_anisotropic_lengths(region: &mut RegionSpec, scores: &[f64], l_max: f64) {
+    if scores.len() != region.center.len() {
+        region.l_i.clear();
+        return;
+    }
+    let lengths = lengths_from_scores(region.l, scores, l_max);
+    if lengths.len() == region.center.len()
+        && lengths.iter().all(|v| (*v - region.l).abs() <= 1e-12)
+    {
+        region.l_i.clear();
+    } else {
+        region.l_i = lengths;
+    }
+}
+
+/// Drop-one linear R² of each continuous axis against both sense-flipped KPIs.
+pub fn axis_drop_r2(archive: &[Trial], scenario: &Scenario) -> Vec<f64> {
+    let rows: Vec<(&Trial, [f64; 2])> = archive
+        .iter()
+        .filter(|t| t.is_ok())
+        .map(|t| {
+            (
+                t,
+                [
+                    sense_flip(t.obj[0], scenario.objectives[0].sense),
+                    sense_flip(t.obj[1], scenario.objectives[1].sense),
+                ],
+            )
+        })
+        .filter(|(t, _)| {
+            t.continuous.len() == crate::space::n_continuous_dims(&scenario.space.specs)
+        })
+        .collect();
+    let d = crate::space::n_continuous_dims(&scenario.space.specs);
+    if d == 0 || rows.len() < d + 3 {
+        return vec![0.0; d];
+    }
+    let xs: Vec<Vec<f64>> = rows.iter().map(|(t, _)| t.continuous.clone()).collect();
+    let y0: Vec<f64> = rows.iter().map(|(_, g)| g[0]).collect();
+    let y1: Vec<f64> = rows.iter().map(|(_, g)| g[1]).collect();
+    let all: Vec<usize> = (0..d).collect();
+    let base0 = linear_r2(&xs, &y0, &all);
+    let base1 = linear_r2(&xs, &y1, &all);
+    (0..d)
+        .map(|drop| {
+            let rest: Vec<usize> = all.iter().copied().filter(|i| *i != drop).collect();
+            let d0 = (base0 - linear_r2(&xs, &y0, &rest)).max(0.0);
+            let d1 = (base1 - linear_r2(&xs, &y1, &rest)).max(0.0);
+            d0.max(d1)
+        })
+        .collect()
+}
+
+fn linear_r2(xs: &[Vec<f64>], y: &[f64], axes: &[usize]) -> f64 {
+    let n = y.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let p = axes.len() + 1;
+    let mut xtx = vec![vec![0.0; p]; p];
+    let mut xty = vec![0.0; p];
+    for (row, yi) in xs.iter().zip(y.iter()) {
+        let mut feat = vec![1.0];
+        for &a in axes {
+            feat.push(row.get(a).copied().unwrap_or(0.0));
+        }
+        for i in 0..p {
+            xty[i] += feat[i] * yi;
+            for j in 0..p {
+                xtx[i][j] += feat[i] * feat[j];
+            }
+        }
+    }
+    for i in 0..p {
+        xtx[i][i] += 1e-8;
+    }
+    let coef = solve_linear(xtx, xty);
+    let mean = y.iter().sum::<f64>() / n as f64;
+    let mut sst = 0.0;
+    let mut sse = 0.0;
+    for (row, yi) in xs.iter().zip(y.iter()) {
+        let mut yhat = coef[0];
+        for (k, &a) in axes.iter().enumerate() {
+            yhat += coef[k + 1] * row.get(a).copied().unwrap_or(0.0);
+        }
+        sst += (yi - mean).powi(2);
+        sse += (yi - yhat).powi(2);
+    }
+    if sst <= 1e-15 {
+        0.0
+    } else {
+        (1.0 - sse / sst).clamp(0.0, 1.0)
+    }
+}
+
+fn solve_linear(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for i in 0..n {
+        let mut piv = i;
+        for r in (i + 1)..n {
+            if a[r][i].abs() > a[piv][i].abs() {
+                piv = r;
+            }
+        }
+        a.swap(i, piv);
+        b.swap(i, piv);
+        let diag = a[i][i];
+        if diag.abs() < 1e-18 {
+            continue;
+        }
+        for c in i..n {
+            a[i][c] /= diag;
+        }
+        b[i] /= diag;
+        for r in 0..n {
+            if r == i {
+                continue;
+            }
+            let f = a[r][i];
+            for c in i..n {
+                a[r][c] -= f * a[i][c];
+            }
+            b[r] -= f * b[i];
+        }
+    }
+    b
 }
 
 pub fn hv_world(
@@ -249,11 +447,15 @@ pub fn apply_streaks(region: &mut RegionSpec, outcome: RoundOutcome) {
 }
 
 pub fn adapt_length(region: &mut RegionSpec, scenario: &Scenario) {
+    let old = region.l;
     if region.succ_streak >= scenario.region.tau_succ {
         region.l = (region.l * 2.0).min(scenario.region.l_max);
         region.succ_streak = 0;
     } else if region.fail_streak >= scenario.region.tau_fail {
         region.l /= 2.0;
+    }
+    if old > 0.0 && (region.l - old).abs() > 1e-15 {
+        scale_lengths(region, region.l / old);
     }
 }
 
@@ -454,6 +656,7 @@ pub fn new_explore(
         operator: Operator::Explore,
         center,
         l,
+        l_i: Vec::new(),
         parent_box,
         birth_footprint: footprint,
         succ_streak: 0,
@@ -476,6 +679,7 @@ pub fn initial_region(idx: usize, center: Vec<f64>, scenario: &Scenario, dim: us
         operator: Operator::Initial,
         center,
         l,
+        l_i: Vec::new(),
         parent_box,
         birth_footprint: footprint,
         succ_streak: 0,
@@ -664,11 +868,19 @@ pub fn split_region(
     b.center = cb;
     a.l = child_l;
     b.l = child_l;
-    a.birth_footprint = crate::region_geom::trust_box(&a.center, a.l, &parent.birth_footprint);
-    b.birth_footprint = crate::region_geom::trust_box(&b.center, b.l, &parent.birth_footprint);
+    if parent.l > 0.0 {
+        scale_lengths(&mut a, child_l / parent.l);
+        scale_lengths(&mut b, child_l / parent.l);
+    }
+    a.birth_footprint = current_box_unclipped_to(&a, &parent.birth_footprint);
+    b.birth_footprint = current_box_unclipped_to(&b, &parent.birth_footprint);
     a.parent_box = a.birth_footprint.clone();
     b.parent_box = b.birth_footprint.clone();
     Some((a, b))
+}
+
+fn current_box_unclipped_to(region: &RegionSpec, footprint: &HyperBox) -> HyperBox {
+    trust_box_lengths(&region.center, &region_lengths(region), footprint)
 }
 
 pub fn write_regions_csv(path: &std::path::Path, rows: &[RegionScoreRow]) -> anyhow::Result<()> {
@@ -737,6 +949,7 @@ mod tests {
             operator: Operator::Initial,
             center: vec![0.5, 0.5],
             l: 0.8,
+            l_i: Vec::new(),
             parent_box: HyperBox::unit(2),
             birth_footprint: HyperBox::unit(2),
             succ_streak: 0,
@@ -825,5 +1038,131 @@ mod tests {
         assert_ne!(a.lineage_id, b.lineage_id);
         assert_eq!(a.bound_lists.get("cat").unwrap(), &vec!["a".to_string()]);
         assert_eq!(b.bound_lists.get("cat").unwrap(), &vec!["b".to_string()]);
+    }
+
+    fn scenario_nd(d: usize) -> Scenario {
+        let specs: Vec<_> = (0..d)
+            .map(|i| {
+                serde_json::json!({"name": format!("x{i}"), "role":"search", "mode":"range", "lo":0.0, "hi":1.0})
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": specs}
+        }))
+        .unwrap()
+    }
+
+    fn ok_trial(continuous: Vec<f64>, obj: [f64; 2], hash: &str) -> Trial {
+        serde_json::from_value(serde_json::json!({
+            "run_id": "r",
+            "round_index": 0,
+            "region_id": "r0-0",
+            "lineage_id": "lin-0",
+            "shard_index": 0,
+            "param_hash": hash,
+            "status": "ok",
+            "obj": obj,
+            "elapsed_s": 0.01,
+            "scenario_name": "s",
+            "space_version": "1",
+            "dataset_fingerprint": "mock:s",
+            "pareo_version": "t",
+            "scenario_seed": 1,
+            "continuous": continuous
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn old_json_without_l_i_loads_isotropic() {
+        let r: RegionSpec = serde_json::from_str(
+            r#"{
+            "region_id":"r0-0","lineage_id":"lin-0","birth_round":0,"operator":"initial",
+            "center":[0.5,0.5],"L":0.8,
+            "parent_box":{"lo":[0.1,0.1],"hi":[0.9,0.9]},
+            "birth_footprint":{"lo":[0.1,0.1],"hi":[0.9,0.9]}
+        }"#,
+        )
+        .unwrap();
+        assert!(r.l_i.is_empty());
+        assert_eq!(region_lengths(&r), vec![0.8, 0.8]);
+        let b = current_box(&r);
+        assert!((b.hi[0] - b.lo[0] - 0.8).abs() < 1e-12 || b.hi[0] <= 0.9 + 1e-12);
+    }
+
+    #[test]
+    fn volume_coupling_keeps_geometric_mean_equal_to_l() {
+        let lengths = lengths_from_scores(0.8, &[0.55, 0.60, 0.0, 0.0], 1.0);
+        let gm = crate::region_geom::geometric_mean(&lengths);
+        assert!((gm - 0.8).abs() < 1e-9);
+        assert!(lengths.iter().all(|v| *v <= 1.0 + 1e-12));
+        assert!(lengths[0] > lengths[2]);
+        assert!(lengths[1] > lengths[3]);
+    }
+
+    #[test]
+    fn nuisance_signal_shrinks_irrelevant_axes() {
+        let sc = scenario_nd(4);
+        let mut archive = Vec::new();
+        for i in 0..40 {
+            let x0 = (i as f64) / 39.0;
+            let x1 = ((i * 7) % 40) as f64 / 39.0;
+            let x2 = ((i * 3) % 40) as f64 / 39.0;
+            let x3 = ((i * 11) % 40) as f64 / 39.0;
+            archive.push(ok_trial(
+                vec![x0, x1, x2, x3],
+                [x0, 1.0 - x1],
+                &format!("h{i}"),
+            ));
+        }
+        let scores = axis_drop_r2(&archive, &sc);
+        assert_eq!(scores.len(), 4);
+        assert!(scores[0] > 0.2, "x0 score {}", scores[0]);
+        assert!(scores[1] > 0.2, "x1 score {}", scores[1]);
+        assert!(scores[2] < 0.05, "x2 score {}", scores[2]);
+        assert!(scores[3] < 0.05, "x3 score {}", scores[3]);
+        assert!(anisotropy_active(&scores, archive.len()));
+        let lengths = lengths_from_scores(0.8, &scores, 1.0);
+        assert!(lengths[0] > lengths[2]);
+        assert!(lengths[1] > lengths[3]);
+    }
+
+    #[test]
+    fn zdt1_like_scores_stay_nearly_isotropic() {
+        let scores = vec![0.60, 0.04, 0.05, 0.03, 0.04, 0.03, 0.05, 0.04, 0.03, 0.04];
+        assert!(!anisotropy_active(&scores, 80));
+        let lengths = lengths_from_scores(0.8, &scores, 1.0);
+        assert!(lengths.iter().all(|v| (*v - 0.8).abs() < 1e-12));
+    }
+
+    #[test]
+    fn expand_scales_all_l_i() {
+        let sc = scenario_nd(2);
+        let mut r = initial_region(0, vec![0.5, 0.5], &sc, 2);
+        r.l = 0.4;
+        r.l_i = vec![0.6, 0.2666666667];
+        r.succ_streak = 1;
+        r.fail_streak = 0;
+        adapt_length(&mut r, &sc);
+        assert!((r.l - 0.8).abs() < 1e-12);
+        assert!((r.l_i[0] - 1.2).abs() < 1e-9);
+        assert!((r.l_i[1] - 0.5333333334).abs() < 1e-9);
+    }
+
+    #[test]
+    fn split_follows_longest_current_edge() {
+        let sc = scenario_nd(2);
+        let mut parent = initial_region(0, vec![0.5, 0.5], &sc, 2);
+        parent.l = 0.4;
+        parent.l_i = vec![0.9, 0.2];
+        parent.birth_footprint = HyperBox::unit(2);
+        let points = vec![vec![0.2, 0.5], vec![0.8, 0.51]];
+        let (a, b) = split_region(&parent, &sc, 1, 0, 1, &points).unwrap();
+        assert!((a.center[0] - b.center[0]).abs() > (a.center[1] - b.center[1]).abs());
+        assert!((a.l - 0.2).abs() < 1e-12);
+        assert!((a.l_i[0] - 0.45).abs() < 1e-12);
+        assert!((a.l_i[1] - 0.1).abs() < 1e-12);
     }
 }

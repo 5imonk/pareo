@@ -3008,6 +3008,306 @@
         }
       ],
       "figures": "benches/out/bench_multimodal_d3_t100_smsemoa/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t50_aniso",
+      "case": "bench_zdt1_nuisance_d10: region.anisotropic=true, Sampler lhs, 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.509447333164731,
+      "median_hv_lhs": 10.552354924476603,
+      "median_hv_sobol": 10.567371005275566,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.487480649905846,
+          "hv_lhs": 10.566865730487718,
+          "hv_sobol": 10.549223634296052,
+          "front_pareo": 16
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.543428325854252,
+          "hv_lhs": 10.572869531906774,
+          "hv_sobol": 10.579486918145474,
+          "front_pareo": 22
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.557087579771709,
+          "hv_lhs": 10.552354924476603,
+          "hv_sobol": 10.583091979758903,
+          "front_pareo": 15
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.509447333164731,
+          "hv_lhs": 10.512278849590992,
+          "hv_sobol": 10.554411359559944,
+          "front_pareo": 15
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.085682655439967,
+          "hv_lhs": 10.545191293589731,
+          "hv_sobol": 10.567371005275566,
+          "front_pareo": 19
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t50_aniso/fig"
+    },
+    {
+      "id": "bench_zdt1_nuisance_d10_t100_aniso",
+      "case": "bench_zdt1_nuisance_d10: region.anisotropic=true, Sampler lhs, 4 Regionen \u00d7 100 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_nuisance_d10.json",
+      "mock_model": "zdt1_nuisance",
+      "budget": 1600,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 100,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.611364473011397,
+      "median_hv_lhs": 10.59954308180988,
+      "median_hv_sobol": 10.611098537401132,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.589569010806748,
+          "hv_lhs": 10.612323179847976,
+          "hv_sobol": 10.614667928391277,
+          "front_pareo": 21
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.611364473011397,
+          "hv_lhs": 10.598457640709787,
+          "hv_sobol": 10.61221556939711,
+          "front_pareo": 19
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 10.621969430682507,
+          "hv_lhs": 10.585962222123069,
+          "hv_sobol": 10.607533092291368,
+          "front_pareo": 26
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.62223630197675,
+          "hv_lhs": 10.59954308180988,
+          "hv_sobol": 10.606057625872568,
+          "front_pareo": 27
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.128594188969458,
+          "hv_lhs": 10.599697234773826,
+          "hv_sobol": 10.611098537401132,
+          "front_pareo": 28
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_nuisance_d10_t100_aniso/fig"
+    },
+    {
+      "id": "bench_zdt1_d10_t50_aniso",
+      "case": "bench_zdt1_d10: region.anisotropic=true, Sampler lhs, 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d10.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 8.76432986353891,
+      "median_hv_lhs": 8.754145015872213,
+      "median_hv_sobol": 8.73235720640652,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 8.76432986353891,
+          "hv_lhs": 8.74618005785504,
+          "hv_sobol": 8.855534517303987,
+          "front_pareo": 14
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 8.88904661461375,
+          "hv_lhs": 8.988940429563932,
+          "hv_sobol": 8.823916488628413,
+          "front_pareo": 17
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 8.121495456881387,
+          "hv_lhs": 8.763371345779497,
+          "hv_sobol": 8.722701390629837,
+          "front_pareo": 14
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 9.234283697704036,
+          "hv_lhs": 8.754145015872213,
+          "hv_sobol": 8.616865989322033,
+          "front_pareo": 12
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 8.138027956709392,
+          "hv_lhs": 8.594009455584782,
+          "hv_sobol": 8.73235720640652,
+          "front_pareo": 18
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d10_t50_aniso/fig"
+    },
+    {
+      "id": "bench_zdt1_d3_t50_aniso",
+      "case": "bench_zdt1_d3: region.anisotropic=true, Sampler lhs, 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_zdt1_d3.json",
+      "mock_model": "zdt1",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 10.303557229350089,
+      "median_hv_lhs": 10.168079869628285,
+      "median_hv_sobol": 10.277246345360126,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 10.266606603041575,
+          "hv_lhs": 10.168079869628285,
+          "hv_sobol": 10.228253360927035,
+          "front_pareo": 9
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 10.395978947139703,
+          "hv_lhs": 10.32150619146036,
+          "hv_sobol": 10.232163835647173,
+          "front_pareo": 13
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 9.740261315451413,
+          "hv_lhs": 10.068028527830647,
+          "hv_sobol": 10.31053925033786,
+          "front_pareo": 18
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 10.303557229350089,
+          "hv_lhs": 10.153146095362509,
+          "hv_sobol": 10.281321219070817,
+          "front_pareo": 11
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 10.41411169916648,
+          "hv_lhs": 10.178409353362818,
+          "hv_sobol": 10.277246345360126,
+          "front_pareo": 11
+        }
+      ],
+      "figures": "benches/out/bench_zdt1_d3_t50_aniso/fig"
+    },
+    {
+      "id": "bench_multimodal_d3_t50_aniso",
+      "case": "bench_multimodal_d3: region.anisotropic=true, Sampler lhs, 4 Regionen \u00d7 50 Trials \u00d7 4 Runden.",
+      "status": "erste Umsetzung",
+      "scenario": "benches/scenarios/bench_multimodal_d3.json",
+      "mock_model": "multimodal",
+      "budget": 800,
+      "rounds": 4,
+      "max_regions": 4,
+      "trials_per_shard": 50,
+      "sampler": "lhs",
+      "seeds": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "median_hv_pareo": 6.427709179863399,
+      "median_hv_lhs": 6.461403309361444,
+      "median_hv_sobol": 6.447670653127977,
+      "per_seed": [
+        {
+          "seed": 11,
+          "hv_pareo": 6.581538680023183,
+          "hv_lhs": 6.461403309361444,
+          "hv_sobol": 6.447670653127977,
+          "front_pareo": 28
+        },
+        {
+          "seed": 22,
+          "hv_pareo": 6.458319515901158,
+          "hv_lhs": 6.390982201287755,
+          "hv_sobol": 6.38024689207339,
+          "front_pareo": 24
+        },
+        {
+          "seed": 33,
+          "hv_pareo": 6.377728024984946,
+          "hv_lhs": 6.245999193973369,
+          "hv_sobol": 6.528714599214477,
+          "front_pareo": 24
+        },
+        {
+          "seed": 44,
+          "hv_pareo": 6.427709179863399,
+          "hv_lhs": 6.478093806337752,
+          "hv_sobol": 6.463822407357648,
+          "front_pareo": 21
+        },
+        {
+          "seed": 55,
+          "hv_pareo": 6.404380950047065,
+          "hv_lhs": 6.627464928821905,
+          "hv_sobol": 6.39934618888329,
+          "front_pareo": 22
+        }
+      ],
+      "figures": "benches/out/bench_multimodal_d3_t50_aniso/fig"
     }
   ]
 }

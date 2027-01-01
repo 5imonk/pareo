@@ -71,6 +71,11 @@ G20, P3-8 und die Mini-Budget-Suite bleiben bei **4 Trials/Shard**. Die Arbeitsa
 | `bench_zdt1_nuisance_d10_t100_smsemoa` | Nuisance d=10, Sampler `smsemoa` bei 100 Trials/Shard | `zdt1_nuisance` | 10× `range` | 10 | 1600 | erste Umsetzung | relevante vs. irrelevante Projektion |
 | `bench_multimodal_d3_t50_smsemoa` | Multimodal d=3, Sampler `smsemoa` bei 50 Trials/Shard | `multimodal` | 3× `range` | 3 | 800 | erste Umsetzung | plus Beckenkarte |
 | `bench_multimodal_d3_t100_smsemoa` | Multimodal d=3, Sampler `smsemoa` bei 100 Trials/Shard | `multimodal` | 3× `range` | 3 | 1600 | erste Umsetzung | plus Beckenkarte |
+| `bench_zdt1_nuisance_d10_t50_aniso` | Nuisance d=10, `region.anisotropic=true`, 50 Trials/Shard | `zdt1_nuisance` | 10× `range` | 10 | 800 | erste Umsetzung | relevante vs. irrelevante Projektion |
+| `bench_zdt1_nuisance_d10_t100_aniso` | Nuisance d=10, `region.anisotropic=true`, 100 Trials/Shard | `zdt1_nuisance` | 10× `range` | 10 | 1600 | erste Umsetzung | relevante vs. irrelevante Projektion |
+| `bench_zdt1_d10_t50_aniso` | ZDT1 d=10, `region.anisotropic=true`, 50 Trials/Shard | `zdt1` | 10× `range` | 10 | 800 | erste Umsetzung | Projektion `(x0,x1)` |
+| `bench_zdt1_d3_t50_aniso` | ZDT1 d=3, `region.anisotropic=true`, 50 Trials/Shard | `zdt1` | 3× `range` | 3 | 800 | erste Umsetzung | Projektion der ersten zwei Dims |
+| `bench_multimodal_d3_t50_aniso` | Multimodal d=3, `region.anisotropic=true`, 50 Trials/Shard | `multimodal` | 3× `range` | 3 | 800 | erste Umsetzung | plus Beckenkarte |
 | `bench_zdt2_d3` | Nichtkonvexe Front | `zdt2` | 3× `range` | 3 | 64 | offen | Zielraum + Anytime |
 | `bench_dtlz2_d10` | Standard-MOO in höherer Dimension, weiter 2 Ziele | `dtlz2` | 10× `range` | 10 | 64 | offen | Projektion + Anytime |
 | `bench_zdt1_d20` | Stärkere Skalierung über `d=10` | `zdt1` | 20× `range` | 20 | 64 | offen | Projektion + Anytime |
@@ -97,4 +102,13 @@ Seeds `11,22,33,44,55`. Baseline ist globales LHS/Sobol mit gleichem Gesamtbudge
 
 Nuisance bleibt nach SMS-EMOA hinter der globalen Baseline, deshalb wurde das Archivsignal gemessen. Einfache Achsenkorrelation trennt `x2..x9` nicht sauber. Drop-one lineares R² nach jeder Runde erkennt die Fläche: auf Nuisance fällt das R² nur bei `x0`/`x1` (≈0.50–0.67), bei `x2..x9` ≈0. Auf ZDT1 d=10 bleiben alle Extra-Achsen bei ≈0.03–0.05.
 
-Die TuRBO-Koordinatenstörung mit Wahrscheinlichkeit `min(1, 20/d)` ist bei `d=10` die Identität und ändert die Nuisance-Fläche nicht. Als nächste einzelne Stufe ist deshalb die anisotrope Kantenlänge `L_i` geplant, gekoppelt an das bisherige Volumen `L^d`. Der Regionsvertrag bleibt in dieser Welle unverändert.
+Die TuRBO-Koordinatenstörung mit Wahrscheinlichkeit `min(1, 20/d)` ist bei `d=10` die Identität und ändert die Nuisance-Fläche nicht. Die anisotrope Kantenlänge `L_i` ist als optionaler Schalter `region.anisotropic` umgesetzt und an das bisherige Volumen `L^d` gekoppelt.
+
+## Anisotropes `L_i`
+
+Seeds `11,22,33,44,55`, Sampler `lhs`. Default bleibt `region.anisotropic=false`.
+
+- Nuisance d=10 t50: an 10.509 gegen aus 10.476; weiter hinter LHS 10.552 / Sobol 10.567.
+- Nuisance d=10 t100: an 10.611 gegen aus 10.613.
+- ZDT1 d=10 t50 und ZDT1 d=3 t50: Signal blieb isotrop, HV unverändert (8.764 bzw. 10.304).
+- Multimodal d=3 t50: an 6.428 gegen aus 6.476; der Schalter verschlechterte die Fläche.

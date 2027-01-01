@@ -5,10 +5,11 @@ use crate::eval_client::{
 use crate::mock_eval::MockEvalBackend;
 use crate::moo::{better_kpi, pareto_front, strictly_eps_dominates, Point};
 use crate::region::{
-    adapt_length, apply_streaks, assign_bound_lists, can_split_region, classify_round, current_box,
-    hv_contrib_region, hv_world, initial_region, new_explore, overlap_adjusted, pick_anchor,
-    refine_region, score_regions, should_discard, split_region, write_regions_csv, HvWorld,
-    Operator, PlanFile, RegionScoreRow, RegionSpec, RoundOutcome,
+    adapt_length, anisotropy_active, apply_anisotropic_lengths, apply_streaks, assign_bound_lists,
+    axis_drop_r2, can_split_region, classify_round, current_box, hv_contrib_region, hv_world,
+    initial_region, new_explore, overlap_adjusted, pick_anchor, refine_region, score_regions,
+    should_discard, split_region, write_regions_csv, HvWorld, Operator, PlanFile, RegionScoreRow,
+    RegionSpec, RoundOutcome,
 };
 use crate::region_geom::{continuous_indices, embed_continuous, fps, lhs, sample_in_box};
 use crate::rng::{plan_seed, rng_from_seed, shard_seed, trial_seed};
@@ -84,6 +85,10 @@ pub struct MergeMeta {
     pub timeout_fraction: f64,
     pub n_ok: u32,
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub anisotropic_active: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axis_scores: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -334,6 +339,7 @@ pub fn plan_round(
             regions,
             recovered_state: false,
             started_at_unix_s: 0.0,
+            axis_scores: Vec::new(),
         }
     } else if recover {
         recover_plan(&scenario, &paths, round_index, mock)?
@@ -428,6 +434,7 @@ fn recover_plan(
         regions,
         recovered_state: true,
         started_at_unix_s: 0.0,
+        axis_scores: Vec::new(),
     })
 }
 
@@ -1178,7 +1185,7 @@ pub fn merge_round_with_start(
     };
     let min_trials = scenario.min_trials_to_discard_with_p95(merge_p95);
     let freeze = incomplete && scenario.merge.freeze_tr_on_incomplete;
-    let next = if freeze {
+    let mut next = if freeze {
         freeze_next(&plan, round_index + 1)
     } else {
         build_next_regions(
@@ -1194,6 +1201,24 @@ pub fn merge_round_with_start(
             min_trials,
         )
     };
+    let axis_scores = if scenario.region.anisotropic {
+        axis_drop_r2(&archive_after, &scenario)
+    } else {
+        Vec::new()
+    };
+    let anisotropic_active = scenario.region.anisotropic
+        && anisotropy_active(&axis_scores, n_ok_archive as usize);
+    if !freeze {
+        if anisotropic_active {
+            for r in &mut next {
+                apply_anisotropic_lengths(r, &axis_scores, scenario.region.l_max);
+            }
+        } else {
+            for r in &mut next {
+                r.l_i.clear();
+            }
+        }
+    }
     let next_plan = PlanFile {
         round_index: round_index + 1,
         run_id: String::new(),
@@ -1201,6 +1226,11 @@ pub fn merge_round_with_start(
         regions: next,
         recovered_state: plan.recovered_state,
         started_at_unix_s: 0.0,
+        axis_scores: if freeze {
+            plan.axis_scores.clone()
+        } else {
+            axis_scores.clone()
+        },
     };
     fs::write(
         paths.next_regions(round_index),
@@ -1268,6 +1298,8 @@ pub fn merge_round_with_start(
         timeout_fraction,
         n_ok: n_ok_archive,
         warnings: warnings.clone(),
+        anisotropic_active,
+        axis_scores: axis_scores.clone(),
     };
     fs::write(
         paths.round(round_index).join("merge_meta.json"),
@@ -1360,6 +1392,7 @@ fn build_next_regions(
         if last_chance {
             // Last chance keeps L unchanged (§6.5) and only widens sampling.
             r.l = region.l;
+            r.l_i = region.l_i.clone();
         }
         survivors.push((i, r, *outcome, *n_lin));
     }
@@ -1984,6 +2017,7 @@ mod tests {
             regions: vec![r0, r1],
             recovered_state: false,
             started_at_unix_s: 0.0,
+            axis_scores: Vec::new(),
         };
         let world = hv_world(&[], &sc, None);
         let next = build_next_regions(&plan, &rows, &[1.0, 0.5], &[], &[], &[], &sc, &world, 0, 4);
@@ -2034,6 +2068,7 @@ mod tests {
             regions: vec![r],
             recovered_state: false,
             started_at_unix_s: 0.0,
+            axis_scores: Vec::new(),
         };
         let world = hv_world(&[], &sc, None);
         let next = build_next_regions(&plan, &rows, &[0.0], &[], &[], &[], &sc, &world, 0, 4);
@@ -2055,6 +2090,7 @@ mod tests {
             regions: vec![r.clone()],
             recovered_state: false,
             started_at_unix_s: 0.0,
+            axis_scores: Vec::new(),
         };
         let world = hv_world(&[], &sc, None);
         // n_trials_ok=2 < min_trials=4 -> last_chance should apply once.
@@ -2075,6 +2111,7 @@ mod tests {
             regions: vec![already.clone()],
             recovered_state: false,
             started_at_unix_s: 0.0,
+            axis_scores: Vec::new(),
         };
         let rows2 = vec![(already, 4, 0, 0, 0, 2, 0.0, RoundOutcome::Failure)];
         let next2 = build_next_regions(&plan2, &rows2, &[0.0], &[], &[], &[], &sc, &world, 1, 4);

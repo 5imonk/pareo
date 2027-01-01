@@ -39,23 +39,42 @@ impl HyperBox {
 }
 
 pub fn trust_box(center: &[f64], l: f64, clip_to: &HyperBox) -> HyperBox {
+    trust_box_lengths(center, &vec![l; center.len()], clip_to)
+}
+
+/// Axis-aligned trust box with per-dimension edge lengths `L_i`.
+pub fn trust_box_lengths(center: &[f64], lengths: &[f64], clip_to: &HyperBox) -> HyperBox {
     let d = center.len();
-    let half = l / 2.0;
     let mut lo = Vec::with_capacity(d);
     let mut hi = Vec::with_capacity(d);
     for i in 0..d {
+        let half = lengths.get(i).copied().unwrap_or(0.0) / 2.0;
         let mut a = center[i] - half;
         let mut b = center[i] + half;
-        a = a.max(0.0).max(clip_to.lo[i]);
-        b = b.min(1.0).min(clip_to.hi[i]);
+        a = a.max(0.0).max(clip_to.lo.get(i).copied().unwrap_or(0.0));
+        b = b.min(1.0).min(clip_to.hi.get(i).copied().unwrap_or(1.0));
         if a > b {
-            a = clip_to.lo[i];
-            b = clip_to.hi[i];
+            a = clip_to.lo.get(i).copied().unwrap_or(0.0);
+            b = clip_to.hi.get(i).copied().unwrap_or(1.0);
         }
         lo.push(a);
         hi.push(b);
     }
     HyperBox { lo, hi }
+}
+
+pub fn geometric_mean(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut log_sum = 0.0;
+    for v in values {
+        if *v <= 0.0 {
+            return 0.0;
+        }
+        log_sum += v.ln();
+    }
+    (log_sum / values.len() as f64).exp()
 }
 
 pub fn union_box(a: &HyperBox, b: &HyperBox, clip_to: &HyperBox) -> HyperBox {
@@ -232,6 +251,13 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn anisotropic_trust_box_uses_per_axis_lengths() {
+        let b = trust_box_lengths(&[0.5, 0.5], &[0.8, 0.2], &HyperBox::unit(2));
+        assert!((b.hi[0] - b.lo[0] - 0.8).abs() < 1e-12);
+        assert!((b.hi[1] - b.lo[1] - 0.2).abs() < 1e-12);
+    }
 
     #[test]
     fn trust_box_clips_to_unit_and_footprint() {
