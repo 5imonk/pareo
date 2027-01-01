@@ -3,8 +3,10 @@ use crate::moo::{
     default_hv_ref, hv_contribution, hypervolume_2d, pareto_front, scale_eps, scale_g, Point,
 };
 use crate::region_geom::{overlap_ratio, trust_box, union_box, HyperBox};
+use crate::space::{list_canonical_values, list_search_specs};
 use crate::trial::{sense_flip, Trial};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -12,6 +14,7 @@ pub enum Operator {
     Initial,
     Refine,
     Explore,
+    Split,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +38,22 @@ pub struct RegionSpec {
     pub last_chance: bool,
     #[serde(default)]
     pub wide_only: bool,
+    /// G4: allowed `list` values. Empty map means the full declared list (v1).
+    #[serde(default)]
+    pub bound_lists: BTreeMap<String, Vec<String>>,
+}
+
+impl RegionSpec {
+    pub fn bound_lists_csv(&self) -> String {
+        if self.bound_lists.is_empty() {
+            return String::new();
+        }
+        self.bound_lists
+            .iter()
+            .map(|(k, vs)| format!("{k}={}", vs.join("|")))
+            .collect::<Vec<_>>()
+            .join(";")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +86,8 @@ pub struct RegionScoreRow {
     pub succ_streak: u32,
     pub fail_streak: u32,
     pub outcome: String,
+    #[serde(default)]
+    pub bound_lists_csv: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -439,6 +460,7 @@ pub fn new_explore(
         fail_streak: 0,
         last_chance: false,
         wide_only: false,
+        bound_lists: BTreeMap::new(),
     }
 }
 
@@ -460,7 +482,193 @@ pub fn initial_region(idx: usize, center: Vec<f64>, scenario: &Scenario, dim: us
         fail_streak: 0,
         last_chance: false,
         wide_only: false,
+        bound_lists: BTreeMap::new(),
     }
+}
+
+/// Effective list values for a region: bound subset, otherwise the full declared list.
+pub fn effective_list_values(region: &RegionSpec, spec_name: &str, full: &[String]) -> Vec<String> {
+    match region.bound_lists.get(spec_name) {
+        Some(vals) if !vals.is_empty() => vals.clone(),
+        _ => full.to_vec(),
+    }
+}
+
+/// Bind list values across a batch of new regions so categories stay covered.
+pub fn assign_bound_lists(
+    regions: &mut [RegionSpec],
+    scenario: &Scenario,
+    occupied: &[RegionSpec],
+) {
+    let lists = list_search_specs(&scenario.space.specs);
+    if lists.is_empty() || regions.is_empty() {
+        return;
+    }
+    for spec in lists {
+        let full = list_canonical_values(spec);
+        if full.is_empty() {
+            continue;
+        }
+        if regions.len() >= full.len() {
+            let mut usage = vec![0usize; full.len()];
+            for r in occupied {
+                if let Some(bound) = r.bound_lists.get(&spec.name) {
+                    for v in bound {
+                        if let Some(i) = full.iter().position(|x| x == v) {
+                            usage[i] += 1;
+                        }
+                    }
+                }
+            }
+            for region in regions.iter_mut() {
+                let mut best = 0usize;
+                for i in 1..full.len() {
+                    if usage[i] < usage[best] {
+                        best = i;
+                    }
+                }
+                region
+                    .bound_lists
+                    .insert(spec.name.clone(), vec![full[best].clone()]);
+                usage[best] += 1;
+            }
+        } else {
+            let n = regions.len();
+            for (i, region) in regions.iter_mut().enumerate() {
+                let start = i * full.len() / n;
+                let end = ((i + 1) * full.len() / n).max(start + 1).min(full.len());
+                region
+                    .bound_lists
+                    .insert(spec.name.clone(), full[start..end].to_vec());
+            }
+        }
+    }
+}
+
+pub fn can_split_region(region: &RegionSpec, scenario: &Scenario, points: &[Vec<f64>]) -> bool {
+    if region.last_chance || region.wide_only {
+        return false;
+    }
+    for spec in list_search_specs(&scenario.space.specs) {
+        let full = list_canonical_values(spec);
+        if effective_list_values(region, &spec.name, &full).len() >= 2 {
+            return true;
+        }
+    }
+    if region.l / 2.0 + 1e-15 < scenario.region.l_min {
+        return false;
+    }
+    distinct_continuous_points(points).len() >= 2 && longest_box_edge(&current_box(region)) > 1e-12
+}
+
+fn distinct_continuous_points(points: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    let mut out: Vec<Vec<f64>> = Vec::new();
+    for p in points {
+        if !out
+            .iter()
+            .any(|q| q.len() == p.len() && q.iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-12))
+        {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+fn longest_box_edge(b: &crate::region_geom::HyperBox) -> f64 {
+    b.lo.iter()
+        .zip(b.hi.iter())
+        .map(|(l, h)| (h - l).max(0.0))
+        .fold(0.0, f64::max)
+}
+
+fn longest_box_dim(b: &crate::region_geom::HyperBox) -> usize {
+    let mut best = 0usize;
+    let mut best_len = -1.0;
+    for (i, (l, h)) in b.lo.iter().zip(b.hi.iter()).enumerate() {
+        let len = (h - l).max(0.0);
+        if len > best_len {
+            best_len = len;
+            best = i;
+        }
+    }
+    best
+}
+
+/// Split a parent into two children with new lineages.
+pub fn split_region(
+    parent: &RegionSpec,
+    scenario: &Scenario,
+    next_round: u32,
+    child_index_a: usize,
+    child_index_b: usize,
+    points: &[Vec<f64>],
+) -> Option<(RegionSpec, RegionSpec)> {
+    if !can_split_region(parent, scenario, points) {
+        return None;
+    }
+    let mut a = parent.clone();
+    let mut b = parent.clone();
+    a.parent_region_id = Some(parent.region_id.clone());
+    b.parent_region_id = Some(parent.region_id.clone());
+    a.region_id = format!("r{next_round}-{child_index_a}");
+    b.region_id = format!("r{next_round}-{child_index_b}");
+    a.lineage_id = format!("lin-split-{next_round}-{child_index_a}");
+    b.lineage_id = format!("lin-split-{next_round}-{child_index_b}");
+    a.operator = Operator::Split;
+    b.operator = Operator::Split;
+    a.birth_round = next_round;
+    b.birth_round = next_round;
+    a.succ_streak = 0;
+    b.succ_streak = 0;
+    a.fail_streak = 0;
+    b.fail_streak = 0;
+    a.last_chance = false;
+    b.last_chance = false;
+    a.wide_only = false;
+    b.wide_only = false;
+
+    let mut split_list = false;
+    for spec in list_search_specs(&scenario.space.specs) {
+        let full = list_canonical_values(spec);
+        let allowed = effective_list_values(parent, &spec.name, &full);
+        if allowed.len() >= 2 {
+            let mid = allowed.len() / 2;
+            a.bound_lists
+                .insert(spec.name.clone(), allowed[..mid].to_vec());
+            b.bound_lists
+                .insert(spec.name.clone(), allowed[mid..].to_vec());
+            split_list = true;
+            break;
+        }
+    }
+    if split_list {
+        return Some((a, b));
+    }
+
+    let box_ = current_box(parent);
+    if box_.dim() == 0 {
+        return None;
+    }
+    let dim = longest_box_dim(&box_);
+    let mid = 0.5 * (box_.lo[dim] + box_.hi[dim]);
+    let mut ca = parent.center.clone();
+    let mut cb = parent.center.clone();
+    if ca.len() <= dim {
+        ca.resize(box_.dim(), 0.5);
+        cb.resize(box_.dim(), 0.5);
+    }
+    ca[dim] = 0.5 * (box_.lo[dim] + mid);
+    cb[dim] = 0.5 * (mid + box_.hi[dim]);
+    let child_l = (parent.l / 2.0).max(scenario.region.l_min);
+    a.center = ca;
+    b.center = cb;
+    a.l = child_l;
+    b.l = child_l;
+    a.birth_footprint = crate::region_geom::trust_box(&a.center, a.l, &parent.birth_footprint);
+    b.birth_footprint = crate::region_geom::trust_box(&b.center, b.l, &parent.birth_footprint);
+    a.parent_box = a.birth_footprint.clone();
+    b.parent_box = b.birth_footprint.clone();
+    Some((a, b))
 }
 
 pub fn write_regions_csv(path: &std::path::Path, rows: &[RegionScoreRow]) -> anyhow::Result<()> {
@@ -485,6 +693,7 @@ pub fn write_regions_csv(path: &std::path::Path, rows: &[RegionScoreRow]) -> any
         "succ_streak",
         "fail_streak",
         "outcome",
+        "bound_lists",
     ])?;
     for r in rows {
         w.write_record([
@@ -504,6 +713,7 @@ pub fn write_regions_csv(path: &std::path::Path, rows: &[RegionScoreRow]) -> any
             r.succ_streak.to_string(),
             r.fail_streak.to_string(),
             r.outcome.clone(),
+            r.bound_lists_csv.clone(),
         ])?;
     }
     w.flush()?;
@@ -533,6 +743,7 @@ mod tests {
             fail_streak: 0,
             last_chance: false,
             wide_only: false,
+            bound_lists: BTreeMap::new(),
         }
     }
 
@@ -590,5 +801,29 @@ mod tests {
         let exp = new_explore("e".into(), "le".into(), vec![0.5], 1, &sc, 1);
         let adj = overlap_adjusted(&[refine, exp], &[1.0, 1.0], 0.3);
         assert_eq!(adj, vec![1.0, 1.0]);
+    }
+
+    #[test]
+    fn split_partitions_bound_list_into_new_lineages() {
+        let sc: Scenario = serde_json::from_str(
+            r#"{
+            "space_version": "1",
+            "objectives": [{"name":"f1","sense":"min"},{"name":"f2","sense":"min"}],
+            "space": {"specs": [
+                {"name":"x0","role":"search","mode":"range","lo":0.0,"hi":1.0},
+                {"name":"cat","role":"search","mode":"list","values":["a","b"]}
+            ]}
+        }"#,
+        )
+        .unwrap();
+        let mut parent = initial_region(0, vec![0.5], &sc, 1);
+        parent
+            .bound_lists
+            .insert("cat".into(), vec!["a".into(), "b".into()]);
+        let (a, b) = split_region(&parent, &sc, 1, 0, 1, &[]).unwrap();
+        assert_eq!(a.operator, Operator::Split);
+        assert_ne!(a.lineage_id, b.lineage_id);
+        assert_eq!(a.bound_lists.get("cat").unwrap(), &vec!["a".to_string()]);
+        assert_eq!(b.bound_lists.get("cat").unwrap(), &vec!["b".to_string()]);
     }
 }

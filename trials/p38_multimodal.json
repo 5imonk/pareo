@@ -583,22 +583,22 @@
       "trap_share_mean": 0.25
     },
     "pareo_explore_0": {
-      "after_round0_bad_share_mean": 0.3722222222222222,
-      "after_round0_good_share_mean": 0.3138888888888889,
+      "after_round0_bad_share_mean": 0.325,
+      "after_round0_good_share_mean": 0.4416666666666667,
       "all_good_basins_on_front_all_seeds": true,
-      "final_bad_share_mean": 0.4291666666666666,
-      "final_good_share_mean": 0.26666666666666666,
-      "final_grid_2_coverage_mean": 0.975,
-      "final_grid_4_coverage_mean": 0.553125,
+      "final_bad_share_mean": 0.275,
+      "final_good_share_mean": 0.45,
+      "final_grid_2_coverage_mean": 1.0,
+      "final_grid_4_coverage_mean": 0.525,
       "good_on_front_seeds": 5,
       "hv_per_seed": [
-        0.8547115863378845,
-        0.871624430318603,
-        0.906020365245321,
-        0.8294345342168237,
-        0.8862613413718855
+        0.8719964688131867,
+        0.8517786071941037,
+        0.9164741133402486,
+        0.8455509311515167,
+        0.9045895330266133
       ],
-      "median_hv": 0.871624430318603,
+      "median_hv": 0.8719964688131867,
       "per_seed": [
         {
           "final_coverage_2": {
@@ -612,22 +612,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.609375,
+            "coverage": 0.5625,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 39
+            "unique_cells": 36
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 7,
-            "good": 5,
+            "front_size": 6,
+            "good": 6,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 2
+            "trap": 0
           },
-          "hv": 0.8547115863378845,
+          "hv": 0.8719964688131867,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -656,30 +656,30 @@
               "trials": 16
             },
             {
-              "bad": 3,
-              "bad_share": 0.1875,
-              "good": 7,
-              "good_share": 0.4375,
+              "bad": 4,
+              "bad_share": 0.25,
+              "good": 10,
+              "good_share": 0.625,
               "round": 1,
-              "trap": 6,
-              "trap_share": 0.375,
+              "trap": 2,
+              "trap_share": 0.125,
               "trials": 16
             },
             {
               "bad": 3,
               "bad_share": 0.1875,
-              "good": 5,
-              "good_share": 0.3125,
+              "good": 10,
+              "good_share": 0.625,
               "round": 2,
-              "trap": 8,
-              "trap_share": 0.5,
+              "trap": 3,
+              "trap_share": 0.1875,
               "trials": 16
             },
             {
-              "bad": 10,
-              "bad_share": 0.625,
-              "good": 5,
-              "good_share": 0.3125,
+              "bad": 9,
+              "bad_share": 0.5625,
+              "good": 6,
+              "good_share": 0.375,
               "round": 3,
               "trap": 1,
               "trap_share": 0.0625,
@@ -691,30 +691,30 @@
           "final_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.875,
+            "coverage": 1.0,
             "grid_bins_per_dim": 2,
             "total_cells": 8,
-            "unique_cells": 7
+            "unique_cells": 8
           },
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.546875,
+            "coverage": 0.515625,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 35
+            "unique_cells": 33
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 8,
+            "front_size": 7,
             "good": 3,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 5
+            "trap": 4
           },
-          "hv": 0.871624430318603,
+          "hv": 0.8517786071941037,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -743,33 +743,33 @@
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
-              "good": 4,
-              "good_share": 0.25,
+              "bad": 6,
+              "bad_share": 0.375,
+              "good": 8,
+              "good_share": 0.5,
               "round": 1,
-              "trap": 7,
-              "trap_share": 0.4375,
+              "trap": 2,
+              "trap_share": 0.125,
               "trials": 16
             },
             {
               "bad": 4,
               "bad_share": 0.25,
-              "good": 5,
-              "good_share": 0.3125,
+              "good": 3,
+              "good_share": 0.1875,
               "round": 2,
-              "trap": 7,
-              "trap_share": 0.4375,
+              "trap": 9,
+              "trap_share": 0.5625,
               "trials": 16
             },
             {
-              "bad": 4,
-              "bad_share": 0.25,
-              "good": 1,
-              "good_share": 0.0625,
+              "bad": 1,
+              "bad_share": 0.0625,
+              "good": 0,
+              "good_share": 0.0,
               "round": 3,
-              "trap": 11,
-              "trap_share": 0.6875,
+              "trap": 15,
+              "trap_share": 0.9375,
               "trials": 16
             }
           ]
@@ -786,22 +786,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.546875,
+            "coverage": 0.53125,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 35
+            "unique_cells": 34
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 4,
-            "good": 1,
+            "front_size": 5,
+            "good": 4,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 3
+            "trap": 1
           },
-          "hv": 0.906020365245321,
+          "hv": 0.9164741133402486,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -830,33 +830,33 @@
               "trials": 16
             },
             {
-              "bad": 4,
-              "bad_share": 0.25,
-              "good": 5,
-              "good_share": 0.3125,
+              "bad": 3,
+              "bad_share": 0.1875,
+              "good": 3,
+              "good_share": 0.1875,
               "round": 1,
-              "trap": 7,
-              "trap_share": 0.4375,
+              "trap": 10,
+              "trap_share": 0.625,
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
-              "good": 8,
-              "good_share": 0.5,
+              "bad": 8,
+              "bad_share": 0.5,
+              "good": 7,
+              "good_share": 0.4375,
               "round": 2,
-              "trap": 3,
-              "trap_share": 0.1875,
+              "trap": 1,
+              "trap_share": 0.0625,
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
-              "good": 5,
-              "good_share": 0.3125,
+              "bad": 3,
+              "bad_share": 0.1875,
+              "good": 11,
+              "good_share": 0.6875,
               "round": 3,
-              "trap": 6,
-              "trap_share": 0.375,
+              "trap": 2,
+              "trap_share": 0.125,
               "trials": 16
             }
           ]
@@ -888,7 +888,7 @@
             "good_on_front": true,
             "trap": 0
           },
-          "hv": 0.8294345342168237,
+          "hv": 0.8455509311515167,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -917,34 +917,34 @@
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
-              "good": 5,
-              "good_share": 0.3125,
+              "bad": 4,
+              "bad_share": 0.25,
+              "good": 9,
+              "good_share": 0.5625,
               "round": 1,
               "trap": 3,
               "trap_share": 0.1875,
               "trials": 16
             },
             {
-              "bad": 9,
-              "bad_share": 0.5625,
-              "good": 6,
-              "good_share": 0.375,
+              "bad": 7,
+              "bad_share": 0.4375,
+              "good": 9,
+              "good_share": 0.5625,
               "round": 2,
-              "trap": 1,
-              "trap_share": 0.0625,
+              "trap": 0,
+              "trap_share": 0.0,
               "trials": 16
             },
             {
               "bad": 4,
-              "bad_share": 0.3333333333333333,
-              "good": 4,
-              "good_share": 0.3333333333333333,
+              "bad_share": 0.25,
+              "good": 8,
+              "good_share": 0.5,
               "round": 3,
               "trap": 4,
-              "trap_share": 0.3333333333333333,
-              "trials": 12
+              "trap_share": 0.25,
+              "trials": 16
             }
           ]
         },
@@ -960,22 +960,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.5625,
+            "coverage": 0.515625,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 36
+            "unique_cells": 33
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 9,
-            "good": 7,
+            "front_size": 7,
+            "good": 6,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 2
+            "trap": 1
           },
-          "hv": 0.8862613413718855,
+          "hv": 0.9045895330266133,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1004,33 +1004,33 @@
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
-              "good": 3,
-              "good_share": 0.1875,
+              "bad": 11,
+              "bad_share": 0.6875,
+              "good": 2,
+              "good_share": 0.125,
               "round": 1,
-              "trap": 5,
-              "trap_share": 0.3125,
+              "trap": 3,
+              "trap_share": 0.1875,
               "trials": 16
             },
             {
               "bad": 6,
               "bad_share": 0.375,
-              "good": 6,
-              "good_share": 0.375,
+              "good": 9,
+              "good_share": 0.5625,
               "round": 2,
-              "trap": 4,
-              "trap_share": 0.25,
+              "trap": 1,
+              "trap_share": 0.0625,
               "trials": 16
             },
             {
-              "bad": 10,
-              "bad_share": 0.625,
-              "good": 5,
-              "good_share": 0.3125,
+              "bad": 5,
+              "bad_share": 0.3125,
+              "good": 11,
+              "good_share": 0.6875,
               "round": 3,
-              "trap": 1,
-              "trap_share": 0.0625,
+              "trap": 0,
+              "trap_share": 0.0,
               "trials": 16
             }
           ]
@@ -1050,41 +1050,41 @@
         },
         {
           "bad_share": 0.35,
-          "good_share": 0.3,
+          "good_share": 0.4,
           "round": 1,
-          "trap_share": 0.35
+          "trap_share": 0.25
         },
         {
-          "bad_share": 0.3375,
-          "good_share": 0.375,
+          "bad_share": 0.35,
+          "good_share": 0.475,
           "round": 2,
-          "trap_share": 0.2875
+          "trap_share": 0.175
         },
         {
-          "bad_share": 0.4291666666666666,
-          "good_share": 0.26666666666666666,
+          "bad_share": 0.275,
+          "good_share": 0.45,
           "round": 3,
-          "trap_share": 0.30416666666666664
+          "trap_share": 0.275
         }
       ]
     },
     "pareo_full": {
-      "after_round0_bad_share_mean": 0.3666666666666667,
-      "after_round0_good_share_mean": 0.33333333333333337,
+      "after_round0_bad_share_mean": 0.275,
+      "after_round0_good_share_mean": 0.4416666666666667,
       "all_good_basins_on_front_all_seeds": true,
-      "final_bad_share_mean": 0.4125,
-      "final_good_share_mean": 0.2625,
+      "final_bad_share_mean": 0.2,
+      "final_good_share_mean": 0.4875,
       "final_grid_2_coverage_mean": 1.0,
-      "final_grid_4_coverage_mean": 0.5875,
+      "final_grid_4_coverage_mean": 0.559375,
       "good_on_front_seeds": 5,
       "hv_per_seed": [
-        0.8452386193547792,
-        0.8753668528977692,
-        0.9018065902929001,
-        0.83091989048507,
-        0.9009938338291835
+        0.8949843104066462,
+        0.8455612081471411,
+        0.8956577255887116,
+        0.8455509311515167,
+        0.8655530124178988
       ],
-      "median_hv": 0.8753668528977692,
+      "median_hv": 0.8655530124178988,
       "per_seed": [
         {
           "final_coverage_2": {
@@ -1098,22 +1098,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.578125,
+            "coverage": 0.5625,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 37
+            "unique_cells": 36
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 7,
-            "good": 5,
+            "front_size": 8,
+            "good": 4,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 2
+            "trap": 4
           },
-          "hv": 0.8452386193547792,
+          "hv": 0.8949843104066462,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1154,21 +1154,21 @@
             {
               "bad": 6,
               "bad_share": 0.375,
-              "good": 9,
-              "good_share": 0.5625,
+              "good": 3,
+              "good_share": 0.1875,
               "round": 2,
-              "trap": 1,
-              "trap_share": 0.0625,
+              "trap": 7,
+              "trap_share": 0.4375,
               "trials": 16
             },
             {
-              "bad": 6,
-              "bad_share": 0.375,
-              "good": 4,
-              "good_share": 0.25,
+              "bad": 0,
+              "bad_share": 0.0,
+              "good": 3,
+              "good_share": 0.1875,
               "round": 3,
-              "trap": 6,
-              "trap_share": 0.375,
+              "trap": 13,
+              "trap_share": 0.8125,
               "trials": 16
             }
           ]
@@ -1185,22 +1185,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.609375,
+            "coverage": 0.53125,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 39
+            "unique_cells": 34
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 7,
-            "good": 5,
+            "front_size": 5,
+            "good": 3,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
             "trap": 2
           },
-          "hv": 0.8753668528977692,
+          "hv": 0.8455612081471411,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1229,33 +1229,33 @@
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
+              "bad": 9,
+              "bad_share": 0.5625,
               "good": 4,
               "good_share": 0.25,
               "round": 1,
+              "trap": 3,
+              "trap_share": 0.1875,
+              "trials": 16
+            },
+            {
+              "bad": 3,
+              "bad_share": 0.1875,
+              "good": 4,
+              "good_share": 0.25,
+              "round": 2,
+              "trap": 9,
+              "trap_share": 0.5625,
+              "trials": 16
+            },
+            {
+              "bad": 0,
+              "bad_share": 0.0,
+              "good": 12,
+              "good_share": 0.75,
+              "round": 3,
               "trap": 4,
               "trap_share": 0.25,
-              "trials": 16
-            },
-            {
-              "bad": 4,
-              "bad_share": 0.25,
-              "good": 5,
-              "good_share": 0.3125,
-              "round": 2,
-              "trap": 7,
-              "trap_share": 0.4375,
-              "trials": 16
-            },
-            {
-              "bad": 2,
-              "bad_share": 0.125,
-              "good": 9,
-              "good_share": 0.5625,
-              "round": 3,
-              "trap": 5,
-              "trap_share": 0.3125,
               "trials": 16
             }
           ]
@@ -1272,22 +1272,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.546875,
+            "coverage": 0.59375,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 35
+            "unique_cells": 38
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 8,
+            "front_size": 7,
             "good": 4,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 4
+            "trap": 3
           },
-          "hv": 0.9018065902929001,
+          "hv": 0.8956577255887116,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1316,33 +1316,33 @@
               "trials": 16
             },
             {
-              "bad": 3,
-              "bad_share": 0.1875,
+              "bad": 4,
+              "bad_share": 0.25,
               "good": 2,
               "good_share": 0.125,
               "round": 1,
-              "trap": 11,
-              "trap_share": 0.6875,
+              "trap": 10,
+              "trap_share": 0.625,
               "trials": 16
             },
             {
-              "bad": 3,
-              "bad_share": 0.1875,
-              "good": 5,
-              "good_share": 0.3125,
+              "bad": 5,
+              "bad_share": 0.3125,
+              "good": 7,
+              "good_share": 0.4375,
               "round": 2,
-              "trap": 8,
-              "trap_share": 0.5,
+              "trap": 4,
+              "trap_share": 0.25,
               "trials": 16
             },
             {
-              "bad": 7,
-              "bad_share": 0.4375,
-              "good": 4,
-              "good_share": 0.25,
+              "bad": 8,
+              "bad_share": 0.5,
+              "good": 7,
+              "good_share": 0.4375,
               "round": 3,
-              "trap": 5,
-              "trap_share": 0.3125,
+              "trap": 1,
+              "trap_share": 0.0625,
               "trials": 16
             }
           ]
@@ -1359,22 +1359,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.578125,
+            "coverage": 0.515625,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 37
+            "unique_cells": 33
           },
           "front": {
             "all_good_basins_on_front": true,
-            "bad": 2,
-            "front_size": 7,
+            "bad": 1,
+            "front_size": 5,
             "good": 4,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 1
+            "trap": 0
           },
-          "hv": 0.83091989048507,
+          "hv": 0.8455509311515167,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1403,30 +1403,30 @@
               "trials": 16
             },
             {
-              "bad": 10,
-              "bad_share": 0.625,
-              "good": 4,
-              "good_share": 0.25,
+              "bad": 7,
+              "bad_share": 0.4375,
+              "good": 8,
+              "good_share": 0.5,
               "round": 1,
+              "trap": 1,
+              "trap_share": 0.0625,
+              "trials": 16
+            },
+            {
+              "bad": 4,
+              "bad_share": 0.25,
+              "good": 10,
+              "good_share": 0.625,
+              "round": 2,
               "trap": 2,
               "trap_share": 0.125,
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
-              "good": 5,
-              "good_share": 0.3125,
-              "round": 2,
-              "trap": 3,
-              "trap_share": 0.1875,
-              "trials": 16
-            },
-            {
-              "bad": 10,
-              "bad_share": 0.625,
-              "good": 2,
-              "good_share": 0.125,
+              "bad": 2,
+              "bad_share": 0.125,
+              "good": 10,
+              "good_share": 0.625,
               "round": 3,
               "trap": 4,
               "trap_share": 0.25,
@@ -1446,22 +1446,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.625,
+            "coverage": 0.59375,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 40
+            "unique_cells": 38
           },
           "front": {
             "all_good_basins_on_front": true,
-            "bad": 0,
-            "front_size": 6,
-            "good": 3,
+            "bad": 1,
+            "front_size": 7,
+            "good": 5,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 3
+            "trap": 1
           },
-          "hv": 0.9009938338291835,
+          "hv": 0.8655530124178988,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1490,33 +1490,33 @@
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
+              "bad": 8,
+              "bad_share": 0.5,
               "good": 7,
               "good_share": 0.4375,
               "round": 1,
-              "trap": 4,
-              "trap_share": 0.25,
+              "trap": 1,
+              "trap_share": 0.0625,
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
-              "good": 7,
-              "good_share": 0.4375,
+              "bad": 1,
+              "bad_share": 0.0625,
+              "good": 11,
+              "good_share": 0.6875,
               "round": 2,
               "trap": 4,
               "trap_share": 0.25,
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
-              "good": 2,
-              "good_share": 0.125,
+              "bad": 6,
+              "bad_share": 0.375,
+              "good": 7,
+              "good_share": 0.4375,
               "round": 3,
-              "trap": 6,
-              "trap_share": 0.375,
+              "trap": 3,
+              "trap_share": 0.1875,
               "trials": 16
             }
           ]
@@ -1535,42 +1535,42 @@
           "trap_share": 0.275
         },
         {
-          "bad_share": 0.3625,
-          "good_share": 0.35,
+          "bad_share": 0.3875,
+          "good_share": 0.4,
           "round": 1,
-          "trap_share": 0.2875
+          "trap_share": 0.2125
         },
         {
-          "bad_share": 0.325,
-          "good_share": 0.3875,
+          "bad_share": 0.2375,
+          "good_share": 0.4375,
           "round": 2,
-          "trap_share": 0.2875
+          "trap_share": 0.325
         },
         {
-          "bad_share": 0.4125,
-          "good_share": 0.2625,
+          "bad_share": 0.2,
+          "good_share": 0.4875,
           "round": 3,
-          "trap_share": 0.325
+          "trap_share": 0.3125
         }
       ]
     },
     "pareo_w_hv_0": {
-      "after_round0_bad_share_mean": 0.3333333333333333,
-      "after_round0_good_share_mean": 0.27083333333333337,
+      "after_round0_bad_share_mean": 0.36666666666666664,
+      "after_round0_good_share_mean": 0.3875,
       "all_good_basins_on_front_all_seeds": true,
-      "final_bad_share_mean": 0.35,
-      "final_good_share_mean": 0.2625,
+      "final_bad_share_mean": 0.3625,
+      "final_good_share_mean": 0.4125,
       "final_grid_2_coverage_mean": 1.0,
       "final_grid_4_coverage_mean": 0.58125,
       "good_on_front_seeds": 5,
       "hv_per_seed": [
-        0.900910094660399,
-        0.8738065002345072,
-        0.9158642558837377,
+        0.8820021973837248,
+        0.8455612081471411,
+        0.9094835164622029,
         0.7679346685208618,
-        0.9009938338291835
+        0.8538508384994171
       ],
-      "median_hv": 0.900910094660399,
+      "median_hv": 0.8538508384994171,
       "per_seed": [
         {
           "final_coverage_2": {
@@ -1584,22 +1584,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.578125,
+            "coverage": 0.609375,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 37
+            "unique_cells": 39
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 10,
-            "good": 5,
+            "front_size": 5,
+            "good": 4,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 5
+            "trap": 1
           },
-          "hv": 0.900910094660399,
+          "hv": 0.8820021973837248,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1630,31 +1630,31 @@
             {
               "bad": 3,
               "bad_share": 0.1875,
+              "good": 11,
+              "good_share": 0.6875,
+              "round": 1,
+              "trap": 2,
+              "trap_share": 0.125,
+              "trials": 16
+            },
+            {
+              "bad": 6,
+              "bad_share": 0.375,
               "good": 7,
               "good_share": 0.4375,
-              "round": 1,
-              "trap": 6,
-              "trap_share": 0.375,
+              "round": 2,
+              "trap": 3,
+              "trap_share": 0.1875,
               "trials": 16
             },
             {
-              "bad": 3,
-              "bad_share": 0.1875,
+              "bad": 6,
+              "bad_share": 0.375,
               "good": 5,
               "good_share": 0.3125,
-              "round": 2,
-              "trap": 8,
-              "trap_share": 0.5,
-              "trials": 16
-            },
-            {
-              "bad": 2,
-              "bad_share": 0.125,
-              "good": 4,
-              "good_share": 0.25,
               "round": 3,
-              "trap": 10,
-              "trap_share": 0.625,
+              "trap": 5,
+              "trap_share": 0.3125,
               "trials": 16
             }
           ]
@@ -1671,22 +1671,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.5625,
+            "coverage": 0.53125,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 36
+            "unique_cells": 34
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 6,
+            "front_size": 5,
             "good": 3,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 3
+            "trap": 2
           },
-          "hv": 0.8738065002345072,
+          "hv": 0.8455612081471411,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1715,33 +1715,33 @@
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
-              "good": 0,
-              "good_share": 0.0,
+              "bad": 9,
+              "bad_share": 0.5625,
+              "good": 4,
+              "good_share": 0.25,
               "round": 1,
-              "trap": 8,
-              "trap_share": 0.5,
+              "trap": 3,
+              "trap_share": 0.1875,
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
+              "bad": 3,
+              "bad_share": 0.1875,
               "good": 4,
               "good_share": 0.25,
               "round": 2,
-              "trap": 7,
-              "trap_share": 0.4375,
+              "trap": 9,
+              "trap_share": 0.5625,
               "trials": 16
             },
             {
-              "bad": 2,
-              "bad_share": 0.125,
-              "good": 9,
-              "good_share": 0.5625,
+              "bad": 0,
+              "bad_share": 0.0,
+              "good": 12,
+              "good_share": 0.75,
               "round": 3,
-              "trap": 5,
-              "trap_share": 0.3125,
+              "trap": 4,
+              "trap_share": 0.25,
               "trials": 16
             }
           ]
@@ -1758,22 +1758,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.5625,
+            "coverage": 0.578125,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 36
+            "unique_cells": 37
           },
           "front": {
             "all_good_basins_on_front": true,
             "bad": 0,
-            "front_size": 8,
-            "good": 4,
+            "front_size": 9,
+            "good": 6,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 4
+            "trap": 3
           },
-          "hv": 0.9158642558837377,
+          "hv": 0.9094835164622029,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1802,33 +1802,33 @@
               "trials": 16
             },
             {
-              "bad": 5,
-              "bad_share": 0.3125,
-              "good": 4,
-              "good_share": 0.25,
-              "round": 1,
-              "trap": 7,
-              "trap_share": 0.4375,
-              "trials": 16
-            },
-            {
               "bad": 3,
               "bad_share": 0.1875,
-              "good": 5,
-              "good_share": 0.3125,
-              "round": 2,
-              "trap": 8,
-              "trap_share": 0.5,
+              "good": 9,
+              "good_share": 0.5625,
+              "round": 1,
+              "trap": 4,
+              "trap_share": 0.25,
               "trials": 16
             },
             {
-              "bad": 7,
-              "bad_share": 0.4375,
-              "good": 4,
-              "good_share": 0.25,
+              "bad": 5,
+              "bad_share": 0.3125,
+              "good": 7,
+              "good_share": 0.4375,
+              "round": 2,
+              "trap": 4,
+              "trap_share": 0.25,
+              "trials": 16
+            },
+            {
+              "bad": 8,
+              "bad_share": 0.5,
+              "good": 7,
+              "good_share": 0.4375,
               "round": 3,
-              "trap": 5,
-              "trap_share": 0.3125,
+              "trap": 1,
+              "trap_share": 0.0625,
               "trials": 16
             }
           ]
@@ -1932,22 +1932,22 @@
           "final_coverage_4": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
-            "coverage": 0.640625,
+            "coverage": 0.625,
             "grid_bins_per_dim": 4,
             "total_cells": 64,
-            "unique_cells": 41
+            "unique_cells": 40
           },
           "front": {
             "all_good_basins_on_front": true,
-            "bad": 0,
+            "bad": 1,
             "front_size": 6,
-            "good": 3,
+            "good": 4,
             "good_basins_on_front": 1,
             "good_basins_total": 1,
             "good_on_front": true,
-            "trap": 3
+            "trap": 1
           },
-          "hv": 0.9009938338291835,
+          "hv": 0.8538508384994171,
           "round0_coverage_2": {
             "basin_boxes_hit": 3,
             "basin_coverage": 0.75,
@@ -1976,13 +1976,13 @@
               "trials": 16
             },
             {
-              "bad": 4,
-              "bad_share": 0.25,
-              "good": 7,
-              "good_share": 0.4375,
+              "bad": 9,
+              "bad_share": 0.5625,
+              "good": 6,
+              "good_share": 0.375,
               "round": 1,
-              "trap": 5,
-              "trap_share": 0.3125,
+              "trap": 1,
+              "trap_share": 0.0625,
               "trials": 16
             },
             {
@@ -1996,13 +1996,13 @@
               "trials": 16
             },
             {
-              "bad": 8,
-              "bad_share": 0.5,
-              "good": 2,
-              "good_share": 0.125,
+              "bad": 6,
+              "bad_share": 0.375,
+              "good": 7,
+              "good_share": 0.4375,
               "round": 3,
-              "trap": 6,
-              "trap_share": 0.375,
+              "trap": 3,
+              "trap_share": 0.1875,
               "trials": 16
             }
           ]
@@ -2021,22 +2021,22 @@
           "trap_share": 0.275
         },
         {
-          "bad_share": 0.3625,
-          "good_share": 0.2375,
+          "bad_share": 0.4125,
+          "good_share": 0.3875,
           "round": 1,
-          "trap_share": 0.4
+          "trap_share": 0.2
         },
         {
-          "bad_share": 0.2875,
-          "good_share": 0.3125,
+          "bad_share": 0.325,
+          "good_share": 0.3625,
           "round": 2,
-          "trap_share": 0.4
+          "trap_share": 0.3125
         },
         {
-          "bad_share": 0.35,
-          "good_share": 0.2625,
+          "bad_share": 0.3625,
+          "good_share": 0.4125,
           "round": 3,
-          "trap_share": 0.3875
+          "trap_share": 0.225
         }
       ]
     }
@@ -2109,9 +2109,9 @@
   "checks": {
     "all_good_basins_on_front": true,
     "bad_share_declines_after_round0": true,
-    "explore_ablation_median_hv": 0.871624430318603,
+    "explore_ablation_median_hv": 0.8719964688131867,
     "good_share_rises_after_round0": true,
-    "median_full": 0.8753668528977692,
+    "median_full": 0.8655530124178988,
     "median_full_ge_lhs": false,
     "median_full_ge_sobol": false,
     "median_lhs": 0.9120244305323202,

@@ -2,7 +2,7 @@
 
 **Working Name:** `pareo`  
 **Ort:** eigenständiges Rust-Repo neben `sdo` und `sdo-eval` (wie `mtree`)  
-**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo und im Dashboard-Writer umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16, §16.8). Offen in `sdo-eval`: Laufbericht, Meta-Flags in `eval.args`, Token-Dispatch. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix.
+**Status:** v1 lauffähig. Dashboard in `sdo-eval` unter `#pareo`. v1.1: `scripts/run_until_stop.sh` dispatcht Folgerunden bis `stop_recommended=true` (G23); Shard-Sampler `lhs|sobol|nsga2|auto` (G19), optionales `pareto.epsilon_auto` (G17). G26 ist geschlossen: beliebige Evals, Vertrag nur zwei Zielspalten in der Eval-CSV, keine Eval-Arg-Polizei. **v2-Entscheidung A in Pareo und im Dashboard-Writer umgesetzt** (Seed-Hoheit bei Pareo, ein Eval-Subprozess pro Seed, Aggregation in Pareo; §16, §16.8). In `sdo-eval` sind Writer, Trial-Meta-Flags in `eval.args`, Token-Dispatch und `#pareo-report` vorhanden. Restlücke dort: ein CI-Pull ohne lokales `run.json` öffnet keinen Eval-Lauf; Seed-Reports bleiben außerhalb der schlanken Artefakte. Auto-Chain in GitHub Actions ist umgesetzt (§16.9): ein `workflow_dispatch` startet die Studie, der Merge dispatcht die Folgerunde bis `stop_recommended=true`. Weiterhin ein Workflow-Run pro Runde mit paralleler Shard-Matrix. G4 (`bound_lists`), `split` und G13 (`plan-round --from-round`) sind umgesetzt (§16.10).
 
 ---
 
@@ -124,16 +124,19 @@ eval_identity   # n_repeats, Cut/Datei, weitere ergebnisrelevante Eval-Args aus 
 
 `search` allein reicht nicht: ein geändertes `fixed` oder `--n-repeats` ist ein anderer Trial. Floats nach Snap/Projektion kanonisch serialisieren. `eval_identity` kommt aus dem Szenario, nicht aus der vollen argv-Zeile. Wechsel bei bestehendem Archiv → `validate-space` / Merge **Abbruch**, analog Fingerprint (§14.5).
 
-### 4.5 Region-Geometrie vs. Kategorien (G4, v1)
+### 4.5 Region-Geometrie vs. Kategorien (G4)
 
-| Entscheidung | v1 |
-|--------------|-----|
+| Entscheidung | Semantik |
+|--------------|----------|
 | **Trust-Box** | Gilt nur für **kontinuierliche** `search`-Parameter (`range`, `log_range`, `log_int`, `log_list`). |
-| **Listen / Kategorien** | Kein Box-Clip: jede Region durchsucht die **volle** erlaubte Menge (Validator weiterhin aktiv). Shard-Sampling wählt Kategorien unabhängig vom Box-Zentrum. |
+| **Listen / Kategorien** | `list` bleibt außerhalb der Box. Ab v2 trägt die Region `bound_lists`: Map `param → erlaubte Werte`. Fehlt das Feld oder ist es leer, gilt die volle deklarierte Liste (v1-kompatibel). Der Shard zieht gebundene Listen nur aus dieser Teilmenge. `log_list` bleibt kontinuierliche Geometrie. |
 | **FPS / Abstände** | Nur auf dem Teilvektor der kontinuierlichen `search`-Dims; Default-Metrik: gewichtete L2 (Gewichte Default 1). |
 | **`uncovered_volume_proxy`** | Volumen der Box in kontinuierlichen Dims (Produkt der Kantenlängen nach Clip); Kategorien tragen **nicht** ins Volumen ein. |
+| **Runde 0 / Explore** | Listenwerte werden über die neuen Regionen verteilt: bei genug Regionen ein Wert je Region (Round-Robin), sonst zusammenhängende Teilmengen, damit jede Kategorie vorkommt. |
+| **Refine** | Übernimmt die Bindung des Parents, außer `split` teilt sie. |
+| **Hash / Validator** | `param_hash` und der Validator sehen weiter den konkreten Listenwert. `space_version` bleibt, weil der deklarierte Suchraum gleich bleibt. |
 
-Feinere Kopplung (z. B. Region fixiert eine Kategorie) bewusst **v2**.
+Alte `next_regions.json` ohne `bound_lists` bleiben ladbar. Das Dashboard erzeugt das Feld nicht; Pareo schreibt den Regionsstate.
 
 ---
 
@@ -347,7 +350,7 @@ Merge-Heuristiken (§6.5) sind an **abgeschlossene GA-Runs** gekoppelt, nicht an
 | `refine_fraction` | Aktuelle Trust-Box (`center ± L/2`, §6.1; §4.5 nur kontinuierliche Dims) | Immer wenn Box definiert |
 | `wide_fraction` | **`parent_box`** (vor Verengung gespeicherter Fußabdruck der Region) | Region mit `parent_box` strikt größer als aktuelle Box; sonst Anteil fällt auf Trust-Box zurück |
 
-Jeder Trial ist ein voller Eval; die Anteile sind **fest** pro Shard (z. B. 10+5 bei 15 Trials), nicht adaptiv innerhalb der Runde. Kategorien: volle Liste pro Trial (§4.5).
+Jeder Trial ist ein voller Eval; die Anteile sind **fest** pro Shard (z. B. 10+5 bei 15 Trials), nicht adaptiv innerhalb der Runde. Kategorien: gebundene Liste der Region, sonst die volle Liste (§4.5).
 
 **RNG (Entscheidung):** Szenario oder CLI setzt `scenario_seed`. Ableitung:
 
@@ -435,9 +438,9 @@ HV_contrib_2d′(R) = HV_contrib_2d(R) · (1 − λ · max_{S≠R} overlap(R, S)
 
 ### 6.4 Stammbaum (leichtgewichtig)
 
-Jede Region: `region_id`, `lineage_id`, `parent_region_id`, `birth_round`, `operator ∈ {initial, refine, explore}` (`split` **v2**, nicht v1).
+Jede Region: `region_id`, `lineage_id`, `parent_region_id`, `birth_round`, `operator ∈ {initial, refine, explore, split}`, optional `bound_lists`.
 
-**`lineage_id` (Entscheidung):** bleibt bei `operator=refine` erhalten. `initial` und `explore` erzeugen eine **neue** Lineage. UCB (§6.3), `n_trials_ok(R)` und die Gegenprobe (§6.5) zählen über `lineage_id`, nicht über die aktuelle `region_id`.
+**`lineage_id` (Entscheidung):** bleibt bei `operator=refine` erhalten. `initial`, `explore` und `split` erzeugen eine **neue** Lineage. Split-Kinder erben nicht die Parent-Lineage, damit UCB sie nicht wie eine bereits teure Linie behandelt. `parent_region_id` zeigt auf den Parent. UCB (§6.3), `n_trials_ok(R)` und die Gegenprobe (§6.5) zählen über `lineage_id`, nicht über die aktuelle `region_id`.
 
 ### 6.5 Merge → `next_regions.json` (G2, merge-gesteuerte Trust-Regionen)
 
@@ -453,7 +456,8 @@ Anlehnung an TuRBO / MORBO (Expand/Shrink, Restart), aber **ohne GP** und **ohne
 | `L` | TuRBO-Kantenlänge der Trust-Box (`L_init` … `L_max`, §6.1) |
 | `parent_box` | Äußere Box für Wide-Sampling (Snapshot) |
 | `succ_streak`, `fail_streak` | Aufeinanderfolgende Erfolgs-/Misserfolgs-**Runden** |
-| `operator` | `initial` \| `refine` \| `explore` |
+| `operator` | `initial` \| `refine` \| `explore` \| `split` |
+| `bound_lists` | optionale Map Listenparameter → erlaubte Werte (G4) |
 | `region_id` | ID dieser Runde; bei Refine neu |
 | `lineage_id` | stabile ID der Linie; bei Refine unverändert (§6.4) |
 | `birth_round` | Runde, in der die Lineage entstand (Geburts-Footprint) |
@@ -516,11 +520,9 @@ E_carry   = max_regions − E_explore
 
 1. Alle Regionen von Runde k bewerten (§6.3 `score`).
 2. **Terminierte / verworfene** Regionen entfernen — dieselbe Regel wie oben (`L < L_min`, oder `fail_streak ≥ τ_fail` **und** `n_trials_ok ≥ min_trials_to_discard` **und** letzte relevante Runde Failure oder Timeout-only). Freie Slots werden **nicht** automatisch als Refine wiederbesetzt; ein hoher UCB-Score schützt eine verworfene Region **nicht** vor dem Rauswurf.
-3. **Top-`E_carry`** überlebender, nicht-terminierter Regionen (nach `score`) bekommen Refine-Geometrie wie oben, `operator=refine`, neue `region_id`, **gleiche `lineage_id`**, `parent_region_id` gesetzt. `L < L_min` ist dabei **immer** definitiv und wird nicht von `last_chance` überstimmt.
-4. **`E_explore`** neue `operator=explore`-Regionen — Zentrum per FPS auf Archiv bzw. uncovered (kontinuierliche Dims), `L = L_init`, `parent_box` = Startbox §6.1, **neue `lineage_id`**, `birth_round = k+1`. Es werden unabhängig von der Zahl freier Slots **höchstens `E_explore`** neue Explore-Regionen angelegt.
-5. `n_regions[k+1] ≤ max_regions` (Default: **Slots nicht zwingend voll füllen**); freie Slots verbleiben unbesetzt, wenn zu wenige überlebende Regionen vorhanden sind. `fill_regions: true` erzwingt Auffüllen **aller verbleibenden Slots bis `max_regions`** mit `explore`-Regionen (Vorsicht: starker Explorations-Bias in späten Runden).
-
-**`split`:** nicht in v1 (zwei Kinder pro Parent = 2 Slots + fragile Tests); bei Bedarf v2.
+3. **Carry-Slots `E_carry`:** überlebende, nicht-terminierte Regionen nach `score`. Eine Region mit Success (`SuccessExpand` oder `SuccessDeltaOnly`), die nicht in der Last-Chance ist, darf **splitten**, wenn zwei Carry-Slots frei sind und die Teilung den Suchraum trennt: eine gebundene oder volle `list` mit mindestens zwei Werten, oder zwei verschiedene kontinuierliche Punkte derselben `region_id` und `L/2 ≥ L_min`. Die zwei Kinder belegen zwei Slots, erhalten `operator=split`, neue `region_id`, **neue `lineage_id`**, `parent_region_id` und entweder disjunkte Listen-Teilmengen oder halbierte Boxen entlang der längsten Kante, geclippt auf den Geburts-Footprint. Sonst Refine wie oben: `operator=refine`, gleiche `lineage_id`. `L < L_min` ist dabei **immer** definitiv und wird nicht von `last_chance` überstimmt. Last-Chance splittet nicht.
+4. **`E_explore`** neue `operator=explore`-Regionen — Zentrum per FPS auf Archiv bzw. uncovered (kontinuierliche Dims), `L = L_init`, `parent_box` = Startbox §6.1, **neue `lineage_id`**, `birth_round = k+1`, Listenbindung nach §4.5. Es werden unabhängig von der Zahl freier Slots **höchstens `E_explore`** neue Explore-Regionen angelegt.
+5. `n_regions[k+1] ≤ max_regions` (Default: **Slots nicht zwingend voll füllen**); freie Slots verbleiben unbesetzt, wenn zu wenige überlebende Regionen vorhanden sind. `fill_regions: true` erzwingt Auffüllen **aller verbleibenden Slots bis `max_regions`** mit `explore`-Regionen (Vorsicht: starker Explorations-Bias in späten Runden). Split zählt gegen `max_regions` und gegen die Carry-Slots.
 
 #### Literatur
 
@@ -800,7 +802,7 @@ Dieser Start reicht bis `stop_recommended=true`, weil `auto_chain` Default `true
 
 (keine Secrets, kein direkter GitHub-API-Zugriff aus der Maske.)
 
-**Runde k+1:** Liest **`round-<k>/next_regions.json`** vom Merge — nicht parallel von der Maske überschreiben (Override nur explizit, z. B. lokales `plan-round --override`).
+**Runde k+1:** Liest **`round-<k>/next_regions.json`** vom Merge — nicht parallel von der Maske überschreiben. Manueller Rollback: lokal `plan-round --from-round <k>` mit `--round-index <k+1>` stellt Archiv, Front, Meta und `next_regions` von Runde k wieder her und verschiebt spätere `round-*` in ein Backup. `wall_s` wird nicht zurückgedreht. Auto-Chain und Workflows rufen das Flag nicht auf.
 
 **Zustand zwischen Runden (Skizze, Details §14.3):** Szenario liegt im Git-Repo; kumulatives Archiv und `next_regions.json` kommen aus dem **Merge-Artefakt** der Vorrun.de (oder lokal aus `out/`). Runde k+1 übergibt `round_index=k+1` und einen Verweis auf den vorherigen Run (z. B. `prior_workflow_run_id` + Download des Bundles `pareo-state-round-<k>`).
 
@@ -808,7 +810,7 @@ Dieser Start reicht bis `stop_recommended=true`, weil `auto_chain` Default `true
 
 ## 11. Dashboard / Maske
 
-Vorhanden in `sdo-eval` unter `#pareo` (Evaluation-Modus). Remote-only. Play schreibt ein One-shot-Szenario nach `pareo/ci/scenarios/<name>.json`. Commands-Dialog ohne Secrets. **Heute** ruft das Dashboard `gh` nicht auf. Ziel: mit Token in den Settings darf das Dashboard dispatchen; ohne Token bleibt Copy-Paste.
+Vorhanden in `sdo-eval` unter `#pareo` (Evaluation-Modus). Remote-only. Play schreibt ein One-shot-Szenario nach `pareo/ci/scenarios/<name>.json`. Commands-Dialog ohne Secrets. Mit Token in den Settings und eingeschaltetem Dispatch darf Play nach Bestätigung `gh` aufrufen; ohne Token bleibt Copy-Paste. Commands dispatcht nicht.
 
 One-shot-Vertrag gegen `sdostream-clust-eval`:
 
@@ -832,11 +834,11 @@ Maske:
 - Produktion: `hv_scale=fixed_after_round`, `hv_scale_fixed_after_round=0`
 - Suchraum heute: `spec-row` `fixed` / `range` / `list`; Log-Toggle → `log_range` bzw. `log_int`, Default-Basis **2**. `log_int` erlaubt jede ganze Zahl in `[lo, hi]`. Zielmaske: Add-Liste statt Stern, feste Werte im Param-Editor
 - Feste Hyperparameter als `role: fixed` in `space.specs`
-- Offen: Trial-Schalter, die nicht Suchdimension sind, nach `eval.args` schreiben, mindestens `weighted_sampling`, `weighted_observe`, `sample_repair`, Ratio-Aggregatoren, Batch, Fenster und Label-Flags. Sonst bleibt `--weighted-observe` beim Eval-Default `false`
+- Trial-Schalter, die nicht Suchdimension sind, schreibt der Writer nach `eval.args`, mindestens `weighted_sampling`, `weighted_observe`, `sample_repair`, Ratio-Aggregatoren, Batch, Fenster und Label-Flags.
 
 Commands (Arbeitsverzeichnis Pareo-Repo): Runde 0 mit `round_index=0` startet die Auto-Chain; Einzelrunde mit `-f auto_chain=false`; manuelles Fortsetzen mit `round_index=<k+1>` und `prior_workflow_run_id`; Pull mit `scripts/pull_ci.sh`. Der Commands-Dialog in `sdo-eval` beschreibt denselben Kettenstart. Das Szenario muss committed und gepusht sein. Dasselbe Szenario startet nicht parallel zu einer laufenden Kette.
 
-Bericht, Ziel in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stoppgründen, Timeout-/Fail-Anteil und Regionen pro Runde. Ein Trial öffnet den Eval-Lauf. Ein Front-Punkt wird Preset.
+Bericht in `sdo-eval`: `#pareo-report` zeigt HV-Verlauf, 2D-Front, Archiv, Stoppgründe, Timeout-/Fail-Anteil und Regionen. Ein Front-Punkt füllt Trial-Werte. Ein Trial öffnet den Eval-Lauf nur, wenn lokal `run.json` liegt; ein GitHub-Pull trägt keine Seed-Reports.
 
 ---
 
@@ -873,7 +875,7 @@ Bericht, Ziel in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stop
 | Standard-KPIs im Code | **Keine** — nur Doku-Beispiele |
 | Regionen-Anzahl | `n_regions ≤ max_regions`, variabel pro Runde |
 | Trust-Box `L` | TuRBO-Kantenlänge; Halbachse `L/2`; η nur FPS-Zentren; Clip auf Geburts-Footprint |
-| UCB / Lineage | `lineage_id` stabil bei Refine; UCB und `n_trials_ok` über die Lineage |
+| UCB / Lineage | `lineage_id` stabil bei Refine; Split, Explore und Initial erzeugen neue Lineages; UCB und `n_trials_ok` über die Lineage |
 | Trials / Latenz | Defaults nur CI (15 / 5 Trials); Produktion via `eval_timing` (§5.4): fast ~1 s vs. slow 60 s+; `timeout` → kein Pareto; hosted Shard unter 6 h |
 | Region-Score | HV-Beitrag + UCB (+ Volumen); Terme pro Runde max-normiert; Defaults 1.0 / 0.4 / 0.3; kein `mean_quality`-Skalar über 2 KPIs |
 | Eval-Anbindung | Subprozess + CSV-Vertrag (zwei deklarierte Zielspalten); keine Prüfung von Eval-Interna/Argumenten |
@@ -907,7 +909,7 @@ Bericht, Ziel in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stop
 |--------|----------------|----------------------------|
 | **Infrastruktur** | GitHub Actions Modell B (§10.0); Zustand = Artifacts + CSV | Always-on Study-DB, Ray-Head, K8s-Operator |
 | Shard-Suche | Sobol/LHS (Split Refine/Wide); optional SMS-EMOA bei großem `trials_per_shard` (G19: nicht automatisch besser bei Mini-Budget) | GP, EHVI/qNEHVI |
-| Trust Regions | **Merge-gesteuerte** Boxen: `L` expand/shrink/terminieren, Refine+`parent_box`, §6.5 | `split`, TR mit Surrogat (NOSTRA [2025](https://arxiv.org/abs/2508.16476), MORBES 2024) |
+| Trust Regions | **Merge-gesteuerte** Boxen: `L` expand/shrink/terminieren, Refine+`parent_box`, `split` mit zwei Slots, §6.5 | TR mit Surrogat (NOSTRA [2025](https://arxiv.org/abs/2508.16476), MORBES 2024) |
 | Lernen über Shards | Nur **nach** Merge (Archiv, kumulative Front) | Parallele TR-Koordination wie MORBO innerhalb einer Runde |
 | Ziele | Genau **zwei** KPIs, 2D-ND | 3+ Ziele, generisches HV |
 | Eval pro Pareo-Trial | **Ein** Subprozess, Wiederholungen typischerweise `--n-repeats` im Eval (§5.4); Seed-Kontrolle durch Pareo + Aggregation in Pareo ist v2-Kandidat | Fidelity-Rungs / MO-ASHA ([Docker et al. 2021](https://arxiv.org/abs/2106.12639), G18) |
@@ -925,7 +927,7 @@ Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort 
 | G1 | **Round-State** | Ray/Optuna: zentrales Storage; Pareo: verteilte Shards | **geschlossen v1** — `pareo-state-round-<k>` Bundle §14.3; SSoT `next_regions.json` |
 | G2 | **Merge → `next_regions`** | MORBO passt TR **pro BO-Step** an; Pareo **pro Runde** | **geschlossen v1** — §6.5; großes `trials_per_shard` mildert Taktungs-Gap (§5.4) |
 | G3 | **Region-Score** `HV_contrib_2d` | ∑ Region-Δ ≠ globales Δ; Shapley/EHVI teuer | **geschlossen v1** — Leave-one-R + Overlap auf Score §6.3; 2D-HV bleibt billig |
-| G4 | **Kategorien** | Optuna TPE: kategoriale Distanz; volle Kreuzprodukt-Suche redundant | **geschlossen v1** — §4.5 dokumentiert Bias; v2 Kopplung Kategorie↔Region |
+| G4 | **Kategorien** | Optuna TPE: kategoriale Distanz; volle Kreuzprodukt-Suche redundant | **v2 umgesetzt** — §4.5 `bound_lists`; fehlendes Feld bleibt v1 (volle Liste) |
 | G5 | **HV-Stopp** | Ax: Objective-Thresholds; relative `hv_eps` instabil bei kleinem HV | **geschlossen v1** — §8.1; Schwellen tunable; Mindest-`ok`-Trials |
 | G6 | **Doppel-Aggregation** | Noisy MO (NOSTRA): falsches Rauschmodell | **geschlossen v1** — eine Aggregationsstelle §5.2; Pareo-Palette sense-aware; `source=eval` + `sense: min` → Warnung |
 | G7 | **GA-Matrix / No-Ops** | Feste `max_regions`-Matrix vs. dynamische Worker | **geschlossen v1** — Matrix = `n_regions` aus `plan.json`, `max_regions` als Cap; `run-shard`-No-Op für `i >= n_regions` §14.3 |
@@ -934,7 +936,7 @@ Jede Zeile: **Status** nach Spec, **Challenge** (Forschung/Software), **Antwort 
 | G10 | **Provenance** | Repro & Paper-Tauglichkeit | **geschlossen v1** — Pflichtspalten §9 |
 | G11 | **Hash-Kollision** | Re-Run überschreibt; inkomparable Punkte | **geschlossen v1** — §7 Laumanns-ε + Tie-Break; gegenseitige ε-Dominanz → ein Repräsentant |
 | G12 | **Fall-back State** | GA Artifact-Retention; Bundle fehlt | **geschlossen v1** — §10.2 Archiv-Slot + API-Suche; `actions: read`; public 90 Tage + Export; lokal `recover-from-archive` |
-| G13 | **Rollback Regionen** | TR-Drift ohne History-Rollback | **offen (v2):** manuell `plan-round --from-round <k>` / Override; kein Auto-HV-Rollback |
+| G13 | **Rollback Regionen** | TR-Drift ohne History-Rollback | **v2 umgesetzt** — manuell `plan-round --from-round <k>`; stellt den gemergten Stand von Runde k wieder her; kein Auto-HV-Rollback; `wall_s` bleibt |
 | G14 | **Dataset im Hash** | Multi-Dataset-Fronten | **geschlossen v1** — §14.5 SHA/Content-Hash + Pfad; eine Front ≠ ein Dataset |
 | G15 | **Build pro Shard** | CI-Zeit | **geschlossen v1** — zwei Artifacts §10.1 |
 | G16 | **Latenz / Timeouts** | Fast vs. slow Evals; Job-Kill | **geschlossen v1** — §5.4; hosted 6h-Kappe, Slow 6–24h nur `self_hosted` |
@@ -1038,12 +1040,12 @@ G20 bleibt das unimodale Produktions-Gate. P3-8 ergänzt eine zweite, billige 2-
 | Mittel | G17 | umgesetzt v1.1: optionales `pareto.epsilon_auto` aus Archiv-Varianz |
 | Mittel | G25 | Toolchain-Cache (`actions/cache`, SHA-Key) umgesetzt v1.1; Docker-Image optional |
 | Niedrig | G18 | Fidelity-Feld im Szenario (MO-ASHA-artig) |
-| Niedrig | G13 | Auto-Rollback nur mit explizitem Operator-Genehmigung |
+| Niedrig | G13 | umgesetzt: manueller `plan-round --from-round`; kein Auto-Rollback |
 | Niedrig | G12 | Artefakt-Suche über API über mehrere Runs/Branches (Zusatz zu festem `scenario_slug`-Slot) |
 | Niedrig | G26 | geschlossen: kein Schema/Guard; Eval-Interna liegen beim Anwender, Vertrag nur zwei CSV-Zielspalten |
-| Hoch | v2-Seeds (§16) | **Entscheidung A umgesetzt:** Pareo-Kern und Dashboard-Writer. `{seed}`, K Subprozesse, `source=pareo` + `per_objective`. Offen in `sdo-eval`: Bericht, Meta-Flags, Token-Dispatch |
+| Hoch | v2-Seeds (§16) | **Entscheidung A umgesetzt:** Pareo-Kern und Dashboard-Writer. `{seed}`, K Subprozesse, `source=pareo` + `per_objective`. In `sdo-eval` vorhanden: Writer, Meta-Flags, Token-Dispatch, `#pareo-report`. Rest: CI-Trial ohne `run.json` |
 | Mittel | v2-Multi-Round (§16.9) | Auto-Chain umgesetzt: ein Workflow-Run pro Runde, Merge dispatcht die Folgerunde; Single-Job-Loop bleibt optional und ohne Shard-Matrix |
-| Mittel | v2-G4/`split` (§16.10) | Kategorien↔Region, `split`-Operator |
+| Mittel | v2-G4/`split` (§16.10) | umgesetzt: `bound_lists`, `split`-Operator |
 | Niedrig | v2-G17/G18/G12/G25 | probabilistische Front (Widerspruch §7.1 klären), Multi-Fidelity, Multi-Run-Artefaktsuche, Docker optional |
 
 ### 14.8 Zusammenfassung Infrastruktur-First
@@ -1156,9 +1158,10 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 - [x] v1.1: `validate-space --probe`, `trials_per_shard_mode=auto` (Archiv-`p95`), `fill_regions`, `hv_patience`/`hv_eps`-Semantik, `scale_delta`-Warnung, `run_id` pro Runde, `scripts/run_until_stop.sh` (G23), Toolchain-Cache (G25)
 - [x] v1.1: Shard-Sampler `lhs|sobol|nsga2|auto` + `sampler_threshold` (G19, Mock-Benchmark), optionales `pareto.epsilon_auto` (G17); G26 geschlossen (beliebige Evals, keine `eval.invocation`-/Arg-Prüfung)
 - [x] v2 (Pareo-Kern): Seed-Hoheit **A** umgesetzt (§16): `{seed}`-Platzhalter, K Subprozesse pro Trial, `source=pareo` + `per_objective`, Provenance/Hash, Validierung, Mock/Tests
-- [ ] v2 (Dashboard `sdo-eval`): `#pareo` schreibt v2-Szenarien (`{seed}`, `source=pareo`, `per_seed`, `per_objective`) und entfernt Legacy-`eval.invocation`
+- [x] v2 (Dashboard `sdo-eval`): `#pareo` schreibt v2-Szenarien (`{seed}`, `source=pareo`, `per_seed`, `per_objective`) und entfernt Legacy-`eval.invocation`. Meta-Flags, Token-Dispatch und `#pareo-report` sind vorhanden
 - [x] v2: Auto-Chain in GitHub Actions (§16.9): ein Run pro Runde, Merge dispatcht die Folgerunde bis `stop_recommended`
-- [ ] v2 (optional/später): Single-Job-Loop in Actions (§16.9 B), G4/`split` (§16.10), G13-Rollback, G18/G17/G12/G25
+- [x] v2: G4/`split` (§16.10), G13-Rollback
+- [ ] v2 (optional/später): Single-Job-Loop in Actions (§16.9 B), G18/G17/G12/G25, CI-Trial-Drilldown ohne Seed-Reports
 
 ---
 
@@ -1170,7 +1173,7 @@ dataset_fingerprint = {data_repo_sha | content_sha256} : {normalized_rel_path} [
 
 **Warum A als erster v2-Schritt:** generisch für beliebige Evals (kein Sondervertrag für `sdo-eval`), keine Änderung an der Eval-Ausgabe nötig, Seed-Politik und Aggregation sind vollständig in Pareo reproduzierbar und hashbar. Preis: `K` Prozessstarts inkl. Laden/Report pro Seed. Das ist akzeptiert; bei sehr schnellen Evals kann später **Variante B** (ein Prozess mit expliziter Seed-Liste, z. B. `sdo-eval --seeds 11,23,47` + `per_seed.csv`) als optionale Effizienzstufe ergänzt werden. B ist **kein** Bestandteil des ersten v2-Schnitts.
 
-**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Auto-Chain in Actions ist umgesetzt (§16.9). Der Dashboard-Writer in `sdo-eval` schreibt v2 (§16.8). Offen bleiben Laufbericht, Meta-Flags in `eval.args` und Token-Dispatch.
+**Umsetzungsstand (Pareo):** Die Detailentscheidungen zu A sind im Pareo-Kern umgesetzt (§16.1–§16.7): Schema/Validierung, `K` Seed-Subprozesse mit Restbudget und strikter Gruppenfehlersemantik, sense-aware Aggregation pro Objective, `seed-<s>`-Unterordner, `eval_seeds`-Provenance, `eval_identity`-Signatur und Mock/Tests. Der Legacy-Pfad `source=eval` bleibt unverändert. Auto-Chain in Actions ist umgesetzt (§16.9). Der Dashboard-Writer in `sdo-eval` schreibt v2 (§16.8). Meta-Flags, Token-Dispatch und `#pareo-report` sind in `sdo-eval` vorhanden. Rest dort: CI-Trial-Drilldown ohne Seed-Reports.
 
 ### 16.1 Schema: Seed-Übergabe und Anzahl Seeds
 
@@ -1307,7 +1310,7 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 - **Parität:** Qualitäts-KPIs bleiben Median über Seeds, `elapsed_s` bleibt Mittel — identisch zur heutigen `sdo-eval`-`summary.csv`-Semantik bei `--n-repeats 1` je Seed, nur die Aggregation über `K` liegt in Pareo.
 - **Legacy:** `source=eval` bleibt für Bestandszenarien ladbar.
 - Szenario-Slot bleibt unverändert. Der Copy-paste-Aufruf mit `round_index=0` startet die Auto-Chain (§16.9); Einzelrunde braucht `-f auto_chain=false`.
-- **Offen in `sdo-eval`:** Laufbericht mit Drilldown über die Run-ID; Trial-Schalter als feste Werte in `eval.args`; optionaler `gh`-Dispatch mit Token aus den Settings. `log_int` blockiert das Dashboard nicht.
+- **Stand `sdo-eval`:** Writer, Trial-Schalter in `eval.args`, Token-Dispatch und `#pareo-report` sind umgesetzt. `log_int` blockiert das Dashboard nicht. Rest: ein CI-Trial öffnet den Eval-Lauf nur mit lokalem `run.json`; Seed-Reports bleiben außerhalb der schlanken Artefakte.
 
 ### 16.9 Mehrere Runden innerhalb eines GitHub-Actions-Runs
 
@@ -1327,9 +1330,9 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 
 | Thema | Status / Richtung |
 |-------|-------------------|
-| **G4 Kategorien↔Region** | v1: Kategorien werden in jeder Region über die volle Menge gesampelt. v2: Kategorie pro Region fixieren bzw. Region-Box auch auf diskreten Dimensionen; Kopplung mit `split`. |
-| **`split`-Operator** | Bewusst nicht in v1: Parent-Region in zwei Kinder teilen (2 Slots), inkl. `lineage_id`/Region-State/Budgetlogik. |
-| **G13 Rollback/Replay** | v2: manuelles `plan-round --from-round <k>` bzw. Operator-Override; kein automatisches HV-Rollback. |
+| **G4 Kategorien↔Region** | Umgesetzt: `bound_lists` bindet `list`-Werte an die Region; fehlendes Feld bleibt volle Liste. `log_list` bleibt kontinuierlich. Kopplung mit `split`. |
+| **`split`-Operator** | Umgesetzt: Success-Region teilt zwei Carry-Slots in zwei Kinder mit neuer Lineage, wenn Listen oder zwei kontinuierliche Anker die Teilung tragen. |
+| **G13 Rollback/Replay** | Umgesetzt: manuelles `plan-round --from-round <k>`; kein automatisches HV-Rollback. Replay derselben unvollständigen Runde bleibt unerwünscht (G24). |
 | **G18 Multi-Fidelity** | Außerhalb v1: Fidelity-Feld/Rungs (z. B. weniger Seeds `K`, Teilstrom) und MO-ASHA-artige Planung. Überschneidet sich mit Seed-Anzahl als Fidelity-Rung; erst nach stabilem v2-Seed-Modell. |
 | **G17 probabilistische Front** | Widerspruch klären: §7.1 sagt „Nicht in v1/v2“ für unsichere/probabilistische Pareto-Menge, die Gap-Tabelle nennt es v2. Empfehlung: nach hinten schieben, bis Bedarf/Kriterien konkret sind; ε-Dominanz und `epsilon_auto` bleiben der v2-Stand. |
 | **Per-Dataset-Fronten** | Kumulative Front mischt derzeit Datensätze über `dataset_fingerprint` hinweg. v2-Option: explizite Pro-Dataset-Archive/Fronten oder getrennte Läufe; Default bleibt global, solange Anwender Datasets trennen. |
@@ -1337,4 +1340,4 @@ Wechselt ein Szenario von `source=eval` auf `source=pareo` (oder umgekehrt), än
 | **G25 Docker-Image** | Optionale Betriebsstufe; Toolchain-Cache ist umgesetzt. |
 | **Dashboard-Legacy-Cleanup** | Der Writer schreibt kein `eval.invocation` mehr. Pareo ignoriert das Feld in alten Szenarien weiter. |
 
-**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) und Dashboard-Writer (§16.8) erledigt; (2) G4 + `split`; (3) G13; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Auto-Chain (§16.9 A) ist umgesetzt; der Single-Job-Loop (§16.9 B) bleibt optional. Bericht, Meta-Flags und Token-Dispatch bleiben Aufgaben in `sdo-eval`.
+**Reihenfolge (Empfehlung):** (1) Seed-Hoheit/Aggregation nach Entscheidung A: Pareo-Kern (§16.1–§16.7) und Dashboard-Writer (§16.8) erledigt; (2) G4 + `split` umgesetzt; (3) G13 umgesetzt; (4) G18/G17 nur bei konkretem Bedarf; (5) optionale Effizienzstufe B (`sdo-eval --seeds` + `per_seed.csv`). Auto-Chain (§16.9 A) ist umgesetzt; der Single-Job-Loop (§16.9 B) bleibt optional. In `sdo-eval` bleibt der CI-Trial-Drilldown ohne Seed-Reports.

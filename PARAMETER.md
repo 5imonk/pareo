@@ -38,7 +38,7 @@ Unbekannte JSON-Felder ignoriert Serde. Insbesondere die früheren Felder `eval.
 | `lo`, `hi` | `null` | Grenzen für `range`, `log_range`, `log_int`, `log_list`. Es muss `lo < hi` gelten; Log-Modi verlangen `lo > 0`. |
 | `step` | `null` | Nur `range`: positive Schrittweite. Treffer sind `lo + k*step ≤ hi`; jeder Rasterpunkt ist erreichbar. Warnt bei kollabiertem Gitter oder wenn `hi` nicht auf dem Raster liegt. |
 | `value` | `null` | Pflicht für `mode: "fixed"`; kanonischer fester Wert (typisch bei `role: "fixed"`). |
-| `values` | `null` | Pflicht für `mode: "list"`, nicht leer; genau diese Werte werden gesucht (Duplikate warnen). |
+| `values` | `null` | Pflicht für `mode: "list"`, nicht leer; genau diese Werte sind im Suchraum (Duplikate warnen). Regionen binden Teilmengen in `bound_lists`; fehlt die Bindung, gilt die volle Liste. `validate-space` warnt bei `search`+`list`. `log_list` bleibt kontinuierliche Geometrie. |
 | `count` | `null` | Für `log_list` Pflicht, ≥ 2: Anzahl logarithmisch verteilter Gitterpunkte zwischen `lo` und `hi`. |
 | `log_base` | `2` | `2` oder `10`; steuert die logarithmische Abbildung von `log_int`. Andere Werte sind Validierungsfehler. |
 
@@ -265,7 +265,7 @@ Alle Felder sind optional (`null` = deaktiviert). Nach jedem Merge werden alle p
 | Subcommand | Optionen (Default) | Wirkung |
 |------------|---------------------|---------|
 | `validate-space` | `--scenario <pfad>` (Pflicht), `--probe`, `--mock-eval` | Lädt und validiert Szenario; ohne Mock zusätzlich `eval.binary`, Fingerprint und `dataset.rel_path`-Datei, letzteres unter `--data-dir`/cwd/Szenarioverzeichnis. Gibt Warnungen aus, bricht bei Fehlern ab. `--probe` dekodiert den Mittelpunkt (`0.5` je Suchdim) und führt einen Eval-Lauf im Temp-Verzeichnis mit `resolved_trial_timeout_s` (Fallback 30 s) aus. |
-| `plan-round` | `--scenario`, `--out-dir out`, `--round-index <k>` (Pflicht), `--seed <u64>`, `--recover-from-archive`, `--mock-eval` | Schreibt `round-<k>/plan.json`. Runde 0: FPS-Initialregionen. Runde k>0: `next_regions.json` aus Runde k−1; fehlt es, Fallback auf `global/archive.csv` (Recovery) oder Abbruch; prüft Archiv-Identität. `--recover-from-archive` erzwingt Recovery. `--seed` überschreibt `scenario_seed`. |
+| `plan-round` | `--scenario`, `--out-dir out`, `--round-index <k>` (Pflicht), `--seed <u64>`, `--recover-from-archive`, `--from-round <j>`, `--mock-eval` | Schreibt `round-<k>/plan.json`. Runde 0: FPS-Initialregionen plus `bound_lists` für `list`-Parameter. Runde k>0: `next_regions.json` aus Runde k−1; fehlt es, Fallback auf `global/archive.csv` (Recovery) oder Abbruch; prüft Archiv-Identität. `--recover-from-archive` erzwingt Recovery. `--from-round j` verlangt `--round-index j+1`, stellt den gemergten Stand von Runde j wieder her, verschiebt spätere `round-*` nach `rollback-backup-*` und lässt `wall_s` unverändert. `--from-round` und `--recover-from-archive` schließen sich aus. `--seed` überschreibt `scenario_seed`. |
 | `run-shard` | `--scenario`, `--out-dir out`, `--round-index <k>`, `--shard-index <i>` (beide Pflicht), `--seed <u64>`, `--mock-eval` | Lädt `plan.json`, prüft Binary/Datensatz (ohne Mock), führt die Shard-Trials bis Budget/Ende aus und schreibt `round-<k>/shard-<i>/trials.csv` + `shard_meta.json`. Bei `i ≥ n_regions`: Noop (Header-only-CSV, `shard_meta.status="noop"`, Exit 0). |
 | `merge-round` | `--scenario`, `--out-dir out`, `--round-index <k>` (Pflicht), `--seed <u64>`, `--mock-eval`, `--round-start-unix-s <s>` | Liest `plan.json` und Shard-CSVs, prüft Vor-Archiv/Identität, dedupliziert, aktualisiert `global/` und `round-<k>/`, erzeugt `next_regions.json`, `merge_meta.json` und Stopp-Entscheidung. `--round-start-unix-s` überschreibt den Rundenstart für `round_wall_s` (Workflows: Workflow-Run-Start; sonst `plan.json.started_at_unix_s`). |
 | `run-local` | `--scenario`, `--out-dir out`, `--rounds 2`, `--seed <u64>`, `--mock-eval` | Führt Runden sequenziell aus (Plan, alle Shards, Merge) und bricht vorzeitig bei `stop_recommended=true` ab. |
@@ -314,6 +314,7 @@ out/
     ├── next_regions.json           # Single Source of Truth für Runde k+1
     ├── merge_meta.json             # HV, Stopp, Warnungen, incomplete/Recovery-Flags
     ├── pareto_front_delta.csv      # Front-Eintritt dieser Runde
+    ├── state_snapshot/             # lokaler gemergter Global-Stand für --from-round
     └── shard-<i>/
         ├── trials.csv              # alle Trials dieses Shards
         ├── shard_meta.json         # Status/Sampler/Trial-Plan
@@ -337,15 +338,15 @@ out/
 
 `regions.csv`:
 
-`region_id`, `lineage_id`, `operator`, `L`, `score`, `hv_contrib_round`, `hv_contrib_prime`, `n_trials_ok`, `n_ok_round`, `n_timeout_round`, `n_invalid`, `n_dedup_skipped`, `uncovered_volume_proxy`, `succ_streak`, `fail_streak`, `outcome`.
+`region_id`, `lineage_id`, `operator`, `L`, `score`, `hv_contrib_round`, `hv_contrib_prime`, `n_trials_ok`, `n_ok_round`, `n_timeout_round`, `n_invalid`, `n_dedup_skipped`, `uncovered_volume_proxy`, `succ_streak`, `fail_streak`, `outcome`, `bound_lists`.
 
-`operator` ∈ `initial`, `refine`, `explore`; `outcome` ∈ `SuccessExpand`, `SuccessDeltaOnly`, `Failure`, `Neutral`, `TimeoutOnly`. `n_trials_ok` ist lineage-kumuliert; die Runden-Zähler zählen nur Runde `k`.
+`operator` ∈ `initial`, `refine`, `explore`, `split`; `outcome` ∈ `SuccessExpand`, `SuccessDeltaOnly`, `Failure`, `Neutral`, `TimeoutOnly`. `n_trials_ok` ist lineage-kumuliert; die Runden-Zähler zählen nur Runde `k`. `bound_lists` ist leer ohne Listenbindung, sonst `param=v1|v2;…`.
 
 ### JSON-Dateien
 
 | Datei | Inhalt (wichtigste Felder) |
 |-------|----------------------------|
-| `plan.json` / `next_regions.json` | `round_index`, `run_id` (in `plan.json` neue UUID; in `next_regions.json` leer), `n_regions`, `regions[]` mit `region_id`, `lineage_id`, `parent_region_id`, `birth_round`, `operator`, `center`, `L`, `parent_box` (`lo`/`hi`), `birth_footprint` (`lo`/`hi`), `succ_streak`, `fail_streak`, `last_chance`, `wide_only`; `recovered_state`, `started_at_unix_s`. `next_regions.json` ist die einzige Quelle für die Folgerunde. |
+| `plan.json` / `next_regions.json` | `round_index`, `run_id` (in `plan.json` neue UUID; in `next_regions.json` leer), `n_regions`, `regions[]` mit `region_id`, `lineage_id`, `parent_region_id`, `birth_round`, `operator`, `center`, `L`, `parent_box` (`lo`/`hi`), `birth_footprint` (`lo`/`hi`), `succ_streak`, `fail_streak`, `last_chance`, `wide_only`, optional `bound_lists`; `recovered_state`, `started_at_unix_s`. `next_regions.json` ist die einzige Quelle für die Folgerunde. |
 | `merge_meta.json` | `round_index`, `stop_recommended`, `stop_reasons[]`, `same_round_hash_collisions`, `incomplete_round`, `missing_shards[]`, `recovered_state`, `recovered_from` (`state`/`archive`), `hv`, `hv_prev`, `pareto_epsilon`, `epsilon_auto_active`, `epsilon_auto_std`, `scale_delta`, `round_wall_s`, `hv_stall_rounds`, `hv_bounds_exceeded`, `timeout_fraction`, `n_ok`, `warnings[]`. |
 | `archive_meta.json` | `space_version`, `dataset_fingerprint`, `last_round_index`, `scenario_slug`, `eval_identity`, `hv_prev`, `hv_stall_rounds`, `wall_s`, `wall_start_unix_s`, `hv_bounds_min`, `hv_bounds_max`. Grundlage für Stopp-Zähler, Archiv-Identitätsprüfung und Recovery. |
 | `shard_meta.json` | `shard_index`, `status` (`ok`/`noop`), `reason` (bei Noop `index>=n_regions`), `sampler` (effektiv), `sampler_requested`, `trials_per_shard_planned`. |

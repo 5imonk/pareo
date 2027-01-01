@@ -32,6 +32,7 @@ cargo build --release
 ```text
 pareo validate-space --scenario <scenario.json> [--mock-eval] [--probe]
 pareo plan-round     --scenario <scenario.json> --out-dir out --round-index 0 [--mock-eval]
+pareo plan-round     --scenario <scenario.json> --out-dir out --round-index <k+1> --from-round <k> [--mock-eval]
 pareo run-shard      --scenario <scenario.json> --out-dir out --round-index 0 --shard-index 0 [--mock-eval]
 pareo merge-round    --scenario <scenario.json> --out-dir out --round-index 0 [--mock-eval]
 pareo run-local      --scenario <scenario.json> --out-dir out --rounds N [--mock-eval]
@@ -40,6 +41,7 @@ pareo run-local      --scenario <scenario.json> --out-dir out --rounds N [--mock
 - `MOCK_EVAL=1` wirkt wie `--mock-eval` und ersetzt das Eval durch deterministische Mock-Werte (ohne externen Prozess).
 - `validate-space` prüft Schema, Aggregatoren, Timing, Hash-Felder und — ohne Mock — die deklarierte `dataset.rel_path`-Datei. `--probe` fährt zusätzlich einen Mini-Eval.
 - `run-local --rounds N` führt Plan, Shards und Merge sequenziell in einem Prozess aus und beendet vorzeitig bei `stop_recommended=true`.
+- `plan-round --from-round k --round-index k+1` stellt lokal den gemergten Stand nach Runde k wieder her. Spätere Rundenordner wandern nach `rollback-backup-*`. Auto-Chain nutzt das Flag nicht.
 - Ausgaben: `out/global/archive.csv`, `out/global/pareto_front_latest.csv`, `out/global/archive_meta.json` sowie pro Runde `out/round-<k>/trials.csv`, `regions.csv`, `next_regions.json`, `merge_meta.json` und `shard-<i>/…`. `trials.csv` enthält `eval_seeds`; heißt ein Objective `elapsed_s`, steht die Pareo-Walltime in `pareo_elapsed_s`.
 
 ## Szenario

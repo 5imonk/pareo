@@ -1407,6 +1407,17 @@ pub fn validate_scenario(scenario: &Scenario) -> ValidationReport {
     if scenario.space_version.is_empty() {
         report.errors.push("space_version fehlt".into());
     }
+    if scenario
+        .space
+        .specs
+        .iter()
+        .any(|s| s.role == Role::Search && s.mode == SpecMode::List)
+    {
+        report.warnings.push(
+            "G4: search-list wird an Regionen gebunden (bound_lists); log_list bleibt kontinuierlich"
+                .into(),
+        );
+    }
 
     match crate::sampler::SamplerRequest::parse(&scenario.sampler) {
         None => report.errors.push(format!(

@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use pareo::orchestrator::{
-    merge_round_with_start, plan_round, run_local, run_shard, validate_space,
+    merge_round_with_start, plan_round, rollback_from_round, run_local, run_shard, validate_space,
 };
 use std::path::PathBuf;
 
@@ -35,6 +35,9 @@ enum Command {
         seed: Option<u64>,
         #[arg(long, default_value_t = false)]
         recover_from_archive: bool,
+        /// Restore merged state of round k, then plan round_index (must be k+1)
+        #[arg(long)]
+        from_round: Option<u32>,
         #[arg(long, default_value_t = false)]
         mock_eval: bool,
     },
@@ -100,8 +103,18 @@ fn main() -> Result<()> {
             round_index,
             seed,
             recover_from_archive,
+            from_round,
             mock_eval,
         } => {
+            if recover_from_archive && from_round.is_some() {
+                anyhow::bail!("--from-round und --recover-from-archive schließen sich aus");
+            }
+            if let Some(k) = from_round {
+                if round_index != k + 1 {
+                    anyhow::bail!("--from-round {k} verlangt --round-index {}", k + 1);
+                }
+                rollback_from_round(&scenario, &out_dir, k, mock_eval)?;
+            }
             plan_round(
                 &scenario,
                 &out_dir,

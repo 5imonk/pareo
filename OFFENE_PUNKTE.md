@@ -13,9 +13,9 @@ Stand: P1, P2 und P3 aus dem Review sind im Code umgesetzt und mit Regressionste
 
 ## Erledigt aus dem Review
 
-### Dashboard v2 (§16.8) — Writer erledigt
+### Dashboard v2 (§16.8) — Writer, Meta-Flags, Token-Dispatch und Bericht erledigt
 
-Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed}` und `--n-repeats 1`. Legacy-`eval_identity` bleibt unverändert. Bericht, Meta-Flags und Token-Dispatch stehen weiter unten unter den offenen Themen.
+Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed}` und `--n-repeats 1`. Legacy-`eval_identity` bleibt unverändert. Trial-Meta-Flags stehen in `eval.args`, Play kann mit Token dispatchen, `#pareo-report` liest den gezogenen Studienstand. Rest: CI-Trial ohne lokales `run.json`.
 
 ### P1-1 Subprozess-I/O und Prozessbaum — erledigt
 
@@ -183,9 +183,9 @@ Der Writer in `sdo-eval` schreibt `source=pareo`, `repeat_rows=per_seed`, `{seed
 
 ## Offene Themen außerhalb dieses Repos / zurückgestellt
 
-- **§16.10 v2-Ausbaustufen:** Kategorien↔Regionen (G4), `split`-Operator, Rollback/Replay (G13), optionale Seed-Variante B mit Seed-Liste.
+- **§16.10 zurückgestellt:** optionale Seed-Variante B mit Seed-Liste. G4, `split` und G13 sind im Kern umgesetzt.
 - **Archiv-Fallback ohne State:** Lineage-/Regions-Historie wird naturgemäß nicht rekonstruiert (`recover_plan` startet Regionen auf Archivpunkten); bei Interpretation von `recovered_from=archive` berücksichtigen.
-- **UI-Start / Token-Dispatch:** `#pareo` schreibt das v2-Szenario und zeigt Copy-Paste. Der Server ruft `gh` noch nicht auf. Ziel: Token in den Settings von `sdo-eval`, Datei `.dashboard.json` mit Modus `0600`, GET liefert nur `token_set`. Ohne Token bleibt Copy-Paste. Auto-Chain braucht `gh workflow run pareo-round.yml -f scenario=<name>.json -f round_index=0`. `scripts/run_until_stop.sh` bleibt Host-Fallback; ein Browser-Play soll diesen Loop nicht halten. Dasselbe Szenario während einer Kette nicht parallel starten; das Szenario muss committed und gepusht sein. Anleitung: `sdo-eval/docs/remote-setup.md`.
-- **Laufbericht:** Nach `scripts/pull_ci.sh` liegen `pareto_front_latest.csv`, `archive.csv`, `trials.csv`, `regions.csv`, `merge_meta.json` und `next_regions.json` vor. Remote-Pareo-Läufe erscheinen in `sdo-eval` `#results` nicht. `archive.csv` trägt Parameter und die zwei Ziele, aber keinen stabilen Verweis auf den Eval-Report. Offen in `sdo-eval`: Reports-Chip mit HV-Verlauf, 2D-Front, Archiv, Stoppgründen, Timeout-/Fail-Anteil, Regionen pro Runde. Ein Trial öffnet den Eval-Lauf über die Run-ID. Ein Front-Punkt wird Preset. One-Shot bleibt eine Score-Zeile und zwei deklarierte Spalten; der Dateiname darf `scores.csv` werden, wenn `eval.csv` darauf zeigt. Zielbild: `sdo-eval/docs/ui/reports-pareo.md`.
-- **`#pareo` Meta-Parameter:** Die Maske zeigt nur suchbare SDO-Hyperparameter (`k`, `x`, `rho`, Sampling-/Observe-Kurve, `t`, Rate, `outlier_ref_ratio`, `chi`, `zeta`, `e`, `chi_buffer`). Schalter der Trial-Seite fehlen. Pareo hängt `space.specs` automatisch als `--flag value` an; Flags außerhalb von `space.specs` und `eval.args` bleiben Eval-Defaults. Deshalb bleibt `--weighted-observe` bei `false`. Observe-Kurvenparameter können dann wirkungslos gesucht werden. Offen in `sdo-eval`: Trial-Seiten-Flags als feste Studienwerte nach `eval.args` schreiben, mindestens `weighted_sampling`, `weighted_observe`, `sample_repair`, `ratio_agg`, `observe_ratio_agg`, `batch_mode`, `chunk_size`, Outlier-Aggregation, Label-Flags, `horizon`, `window`, `score_offset`; optional `reverse_warmup`, `initial_points`. Boolesche Schalter später als `list` mit `true`/`false` suchbar machen.
+- **CI-Trial-Drilldown:** `#pareo-report` öffnet einen Trial nur mit lokalem `run.json`. Ein GitHub-Pull trägt keine Seed-Reports. Seed-Reports nicht still in die schlanken Pareo-Artefakte legen. Optional später: Rohartefakt oder lokaler Re-Eval. Vertrag: `sdo-eval/docs/ui/reports-pareo.md`.
+- **`#pareo` boolesche Suche:** Feste Trial-Schalter stehen in `eval.args`. Boolesche Schalter später als `list` mit `true`/`false` suchbar machen.
+- **sdo-eval APP.md:** Die Kurztabelle zu `#pareo` sagt noch, das Dashboard rufe kein `gh` auf. README, `docs/remote-setup.md` und `#pareo` beschreiben den Token-Dispatch. Abgleich gehört nach `sdo-eval`.
 - **`log_int`:** Pareo erlaubt jede ganze Zahl in `[lo, hi]`. Das Dashboard darf `log_int` über den ganzen deklarierten Bereich anbieten. Eine weitere Kernkorrektur blockiert das Zielbild nicht.

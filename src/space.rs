@@ -288,7 +288,7 @@ pub fn search_specs(specs: &[SearchSpec]) -> Vec<&SearchSpec> {
     specs.iter().filter(|s| s.role == Role::Search).collect()
 }
 
-fn json_to_string(v: &Value) -> String {
+pub fn json_to_string(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -605,6 +605,48 @@ pub fn n_search_dims(specs: &[SearchSpec]) -> usize {
 
 pub fn n_continuous_dims(specs: &[SearchSpec]) -> usize {
     continuous_specs(specs).len()
+}
+
+pub fn is_list_search(spec: &SearchSpec) -> bool {
+    spec.role == Role::Search && spec.mode == SpecMode::List
+}
+
+pub fn list_search_specs(specs: &[SearchSpec]) -> Vec<&SearchSpec> {
+    specs.iter().filter(|s| is_list_search(s)).collect()
+}
+
+pub fn list_canonical_values(spec: &SearchSpec) -> Vec<String> {
+    spec.values
+        .as_ref()
+        .map(|vals| vals.iter().map(json_to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Restrict decoded `list` values to the region's bound subset.
+pub fn apply_bound_lists(
+    specs: &[SearchSpec],
+    values: &mut BTreeMap<String, String>,
+    bound_lists: &BTreeMap<String, Vec<String>>,
+    rng: &mut impl Rng,
+) {
+    if bound_lists.is_empty() {
+        return;
+    }
+    for spec in list_search_specs(specs) {
+        let Some(allowed) = bound_lists.get(&spec.name) else {
+            continue;
+        };
+        if allowed.is_empty() {
+            continue;
+        }
+        let pick = if allowed.len() == 1 {
+            allowed[0].clone()
+        } else {
+            let idx = rng.gen_range(0..allowed.len());
+            allowed[idx].clone()
+        };
+        values.insert(spec.name.clone(), pick);
+    }
 }
 
 /// Sense is unused here; kept for API symmetry with aggregation callers.

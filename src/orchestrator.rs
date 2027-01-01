@@ -5,16 +5,17 @@ use crate::eval_client::{
 use crate::mock_eval::MockEvalBackend;
 use crate::moo::{better_kpi, pareto_front, strictly_eps_dominates, Point};
 use crate::region::{
-    adapt_length, apply_streaks, classify_round, current_box, hv_contrib_region, hv_world,
-    initial_region, new_explore, overlap_adjusted, pick_anchor, refine_region, score_regions,
-    should_discard, write_regions_csv, HvWorld, Operator, PlanFile, RegionScoreRow, RegionSpec,
-    RoundOutcome,
+    adapt_length, apply_streaks, assign_bound_lists, can_split_region, classify_round, current_box,
+    hv_contrib_region, hv_world, initial_region, new_explore, overlap_adjusted, pick_anchor,
+    refine_region, score_regions, should_discard, split_region, write_regions_csv, HvWorld,
+    Operator, PlanFile, RegionScoreRow, RegionSpec, RoundOutcome,
 };
 use crate::region_geom::{continuous_indices, embed_continuous, fps, lhs, sample_in_box};
 use crate::rng::{plan_seed, rng_from_seed, shard_seed, trial_seed};
 use crate::sampler::{batch_in_box, sobol, Nsga2State, SamplerAlgorithm, SamplerRequest};
 use crate::space::{
-    decode_unit, n_continuous_dims, n_search_dims, param_hash, sample_unit, validate_params,
+    apply_bound_lists, decode_unit, n_continuous_dims, n_search_dims, param_hash, sample_unit,
+    validate_params,
 };
 use crate::stop::{evaluate_stop, StopInput};
 use crate::trial::{read_trials, sense_flip, write_trials, Trial, TrialStatus};
@@ -128,6 +129,9 @@ impl Paths {
     }
     pub fn next_regions(&self, k: u32) -> PathBuf {
         self.round(k).join("next_regions.json")
+    }
+    pub fn snapshot(&self, k: u32) -> PathBuf {
+        self.round(k).join("state_snapshot")
     }
     pub fn shard_dir(&self, k: u32, i: u32) -> PathBuf {
         self.round(k).join(format!("shard-{i}"))
@@ -315,11 +319,12 @@ pub fn plan_round(
         let cands_full = lhs(n_cand, dim.max(1), &mut rng);
         let first = cands_full[0].clone();
         let centers = fps(n as usize, &cands_full, first);
-        let regions: Vec<RegionSpec> = centers
+        let mut regions: Vec<RegionSpec> = centers
             .into_iter()
             .enumerate()
             .map(|(i, c)| initial_region(i, pad_center(c, dim), &scenario, dim))
             .collect();
+        assign_bound_lists(&mut regions, &scenario, &[]);
         PlanFile {
             round_index,
             run_id: Uuid::new_v4().to_string(),
@@ -400,7 +405,7 @@ fn recover_plan(
     let first = cands[0].clone();
     let n = scenario.max_regions.max(1) as usize;
     let centers = fps(n, &cands, first);
-    let regions = centers
+    let mut regions = centers
         .into_iter()
         .enumerate()
         .map(|(i, c)| {
@@ -412,6 +417,7 @@ fn recover_plan(
             r
         })
         .collect::<Vec<_>>();
+    assign_bound_lists(&mut regions, scenario, &[]);
     println!("Warnung: recovered_state=true recovered_from=archive");
     Ok(PlanFile {
         round_index,
@@ -618,7 +624,13 @@ pub fn run_shard(
             };
             let unit = embed_continuous(&cont, n_search, &cont_idx, &mut rng);
             match decode_unit(&scenario.space.specs, &unit) {
-                Ok(p) => {
+                Ok(mut p) => {
+                    apply_bound_lists(
+                        &scenario.space.specs,
+                        &mut p.values,
+                        &region.bound_lists,
+                        &mut rng,
+                    );
                     if validate_params(&scenario.space.specs, &p.values).is_err() {
                         last_reason = Some("invalid_params".into());
                         status = TrialStatus::InvalidParams;
@@ -1109,6 +1121,7 @@ pub fn merge_round_with_start(
             succ_streak: region.succ_streak,
             fail_streak: region.fail_streak,
             outcome: format!("{outcome:?}"),
+            bound_lists_csv: region.bound_lists_csv(),
         });
     }
     write_regions_csv(&paths.round(round_index).join("regions.csv"), &score_rows)?;
@@ -1230,6 +1243,7 @@ pub fn merge_round_with_start(
         hv_bounds_max: Some(world.max),
     };
     fs::write(paths.archive_meta(), serde_json::to_string_pretty(&meta)?)?;
+    write_round_snapshot(&paths, round_index)?;
 
     println!(
         "merge-round {round_index} hv={hv:.6} n_ok={n_ok_archive} stop_recommended={} reasons={:?}",
@@ -1307,18 +1321,48 @@ fn build_next_regions(
 
     survivors.sort_by(|a, b| scores[b.0].partial_cmp(&scores[a.0]).unwrap());
     let mut next = Vec::new();
-    for (_, mut r, outcome, n_lin) in survivors.into_iter().take(e_carry as usize) {
+    let mut carry_left = e_carry;
+    for (_, mut r, outcome, n_lin) in survivors {
+        if carry_left == 0 || next.len() as u32 >= max_r {
+            break;
+        }
         let low_l = r.l < scenario.region.l_min;
         let last_chance = !low_l
             && scenario.region.last_chance
             && matches!(outcome, RoundOutcome::Failure)
             && n_lin < min_trials
             && !region_was_last_chance(plan, &r);
+        let success = matches!(
+            outcome,
+            RoundOutcome::SuccessExpand | RoundOutcome::SuccessDeltaOnly
+        );
+        let points = region_continuous_points(&r, delta, archive);
+        if carry_left >= 2
+            && next.len() as u32 + 2 <= max_r
+            && success
+            && !last_chance
+            && can_split_region(&r, scenario, &points)
+        {
+            if let Some((a, b)) = split_region(
+                &r,
+                scenario,
+                round_index + 1,
+                next.len(),
+                next.len() + 1,
+                &points,
+            ) {
+                next.push(a);
+                next.push(b);
+                carry_left -= 2;
+                continue;
+            }
+        }
         let anchor =
             pick_anchor(&r, delta, archive, front, scenario, world).unwrap_or(r.center.clone());
         let new_id = format!("r{}-{}", round_index + 1, next.len());
         r = refine_region(&r, new_id, anchor, scenario, last_chance);
         next.push(r);
+        carry_left -= 1;
     }
 
     let mut n_explore = e_explore;
@@ -1327,6 +1371,7 @@ fn build_next_regions(
     } else if next.is_empty() {
         n_explore = n_explore.max(1);
     }
+    n_explore = n_explore.min(max_r.saturating_sub(next.len() as u32));
     let dim = n_continuous_dims(&scenario.space.specs);
     let mut rng = rng_from_seed(plan_seed(scenario.scenario_seed) ^ ((round_index + 1) as u64));
     let mut cands: Vec<Vec<f64>> = archive
@@ -1354,7 +1399,209 @@ fn build_next_regions(
             dim,
         ));
     }
+    let n_fixed = next
+        .iter()
+        .filter(|r| r.operator != Operator::Explore)
+        .count();
+    if next.len() > n_fixed {
+        let (kept, explore) = next.split_at_mut(n_fixed);
+        assign_bound_lists(explore, scenario, kept);
+    }
     next
+}
+
+fn region_continuous_points(
+    region: &RegionSpec,
+    delta: &[Trial],
+    archive: &[Trial],
+) -> Vec<Vec<f64>> {
+    let mut pts = Vec::new();
+    for t in delta.iter().chain(archive.iter()) {
+        if t.is_ok() && t.region_id == region.region_id && !t.continuous.is_empty() {
+            pts.push(t.continuous.clone());
+        }
+    }
+    pts
+}
+
+fn write_round_snapshot(paths: &Paths, round_index: u32) -> Result<()> {
+    let dest = paths.snapshot(round_index);
+    if dest.exists() {
+        fs::remove_dir_all(&dest)?;
+    }
+    fs::create_dir_all(&dest)?;
+    copy_if_exists(&paths.archive(), &dest.join("archive.csv"))?;
+    copy_if_exists(&paths.front(), &dest.join("pareto_front_latest.csv"))?;
+    copy_if_exists(&paths.archive_meta(), &dest.join("archive_meta.json"))?;
+    copy_if_exists(&paths.hv_bounds(), &dest.join("hv_scale_bounds.json"))?;
+    Ok(())
+}
+
+fn copy_if_exists(src: &Path, dest: &Path) -> Result<()> {
+    if src.exists() {
+        fs::copy(src, dest)?;
+    }
+    Ok(())
+}
+
+/// Restore the merged study state of round `from_round`. Later round folders move
+/// into a backup directory. Wall-clock accounting is kept.
+pub fn rollback_from_round(
+    scenario_path: &Path,
+    out_dir: &Path,
+    from_round: u32,
+    mock: bool,
+) -> Result<()> {
+    let scenario = Scenario::load(scenario_path)?;
+    require_valid(&scenario)?;
+    let mock = mock_requested(mock);
+    let paths = Paths::new(out_dir);
+    let next_path = paths.next_regions(from_round);
+    if !next_path.exists() {
+        bail!(
+            "Rollback nach Runde {from_round} braucht round-{from_round}/next_regions.json — Abbruch"
+        );
+    }
+    if let Some(meta) = load_meta(&paths)? {
+        check_archive_identity(&meta, &scenario, mock)?;
+    }
+
+    let kept_wall = load_meta(&paths)?.map(|m| (m.wall_s, m.wall_start_unix_s));
+    restore_global_after_round(&paths, &scenario, from_round, mock)?;
+    if let Some((wall_s, wall_start)) = kept_wall {
+        if let Some(mut meta) = load_meta(&paths)? {
+            meta.wall_s = wall_s;
+            meta.wall_start_unix_s = wall_start;
+            fs::write(paths.archive_meta(), serde_json::to_string_pretty(&meta)?)?;
+        }
+    }
+
+    let stamp = now_unix_s().round() as u64;
+    let backup = paths
+        .out
+        .join(format!("rollback-backup-{from_round}-{stamp}"));
+    let mut moved = false;
+    if paths.out.exists() {
+        for entry in fs::read_dir(&paths.out)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if let Some(idx) = name
+                .strip_prefix("round-")
+                .and_then(|s| s.parse::<u32>().ok())
+            {
+                if idx > from_round {
+                    if !moved {
+                        fs::create_dir_all(&backup)?;
+                        moved = true;
+                    }
+                    fs::rename(entry.path(), backup.join(entry.file_name()))?;
+                }
+            }
+        }
+    }
+    println!(
+        "rollback from-round {from_round} last_round_index={from_round}{}",
+        if moved {
+            format!(" backup={}", backup.display())
+        } else {
+            String::new()
+        }
+    );
+    Ok(())
+}
+
+fn restore_global_after_round(
+    paths: &Paths,
+    scenario: &Scenario,
+    from_round: u32,
+    mock: bool,
+) -> Result<()> {
+    fs::create_dir_all(paths.global())?;
+    let snap = paths.snapshot(from_round);
+    if snap.join("archive.csv").exists() && snap.join("archive_meta.json").exists() {
+        copy_if_exists(&snap.join("archive.csv"), &paths.archive())?;
+        copy_if_exists(&snap.join("pareto_front_latest.csv"), &paths.front())?;
+        copy_if_exists(&snap.join("archive_meta.json"), &paths.archive_meta())?;
+        let snap_bounds = snap.join("hv_scale_bounds.json");
+        if snap_bounds.exists() {
+            fs::copy(&snap_bounds, paths.hv_bounds())?;
+        } else if paths.hv_bounds().exists() {
+            fs::remove_file(paths.hv_bounds())?;
+        }
+        return Ok(());
+    }
+    rebuild_global_from_rounds(paths, scenario, from_round, mock)
+}
+
+fn rebuild_global_from_rounds(
+    paths: &Paths,
+    scenario: &Scenario,
+    from_round: u32,
+    mock: bool,
+) -> Result<()> {
+    let mut archive: Vec<Trial> = Vec::new();
+    for k in 0..=from_round {
+        let p = paths.round(k).join("trials.csv");
+        if !p.exists() {
+            bail!("Rollback ohne Snapshot: round-{k}/trials.csv fehlt — Abbruch");
+        }
+        let round_trials = read_trials(&p, &scenario.objectives)?;
+        let mut combined = archive.clone();
+        combined.extend(round_trials.into_iter().filter(|t| t.is_ok()));
+        let (kept, _) = dedup_keep(combined, scenario);
+        archive = kept.into_iter().filter(|t| t.is_ok()).collect();
+        archive.sort_by(|a, b| a.param_hash.cmp(&b.param_hash));
+    }
+    write_trials(&paths.archive(), &scenario.objectives, &archive)?;
+    let front = raw_front(&archive, scenario);
+    write_trials(&paths.front(), &scenario.objectives, &front)?;
+
+    let merge_meta_path = paths.round(from_round).join("merge_meta.json");
+    let stall = if merge_meta_path.exists() {
+        let m: MergeMeta = serde_json::from_str(&fs::read_to_string(&merge_meta_path)?)?;
+        m.hv_stall_rounds
+    } else {
+        0
+    };
+    let world = hv_world(&archive, scenario, None);
+    let hv = world.hv(&archive, scenario);
+    let meta = ArchiveMeta {
+        space_version: scenario.space_version.clone(),
+        dataset_fingerprint: scenario.dataset_fingerprint(mock),
+        last_round_index: from_round,
+        scenario_slug: scenario.slug().to_string(),
+        eval_identity: scenario.eval_identity(),
+        hv_prev: Some(hv),
+        hv_stall_rounds: stall,
+        wall_s: 0.0,
+        wall_start_unix_s: 0.0,
+        hv_bounds_min: Some(world.min),
+        hv_bounds_max: Some(world.max),
+    };
+    fs::write(paths.archive_meta(), serde_json::to_string_pretty(&meta)?)?;
+    if scenario.pareto.hv_scale == HvScale::FixedAfterRound {
+        let after = scenario.pareto.hv_scale_fixed_after_round.unwrap_or(0);
+        if from_round >= after {
+            let mut frozen_archive: Vec<Trial> = Vec::new();
+            for k in 0..=after {
+                let p = paths.round(k).join("trials.csv");
+                if !p.exists() {
+                    bail!("Rollback ohne Snapshot: round-{k}/trials.csv fehlt — Abbruch");
+                }
+                let round_trials = read_trials(&p, &scenario.objectives)?;
+                let mut combined = frozen_archive.clone();
+                combined.extend(round_trials.into_iter().filter(|t| t.is_ok()));
+                let (kept, _) = dedup_keep(combined, scenario);
+                frozen_archive = kept.into_iter().filter(|t| t.is_ok()).collect();
+            }
+            let frozen_world = hv_world(&frozen_archive, scenario, None);
+            persist_bounds_if_needed(paths, scenario, after, &frozen_world, None)?;
+        } else if paths.hv_bounds().exists() {
+            fs::remove_file(paths.hv_bounds())?;
+        }
+    }
+    Ok(())
 }
 
 fn region_was_last_chance(plan: &PlanFile, r: &RegionSpec) -> bool {
